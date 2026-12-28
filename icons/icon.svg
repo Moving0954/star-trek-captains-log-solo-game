@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Star Trek Adventures Captain's Log">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="50%" r="52%">
+      <stop offset="0%" stop-color="#ff9c00" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#05070b" stop-opacity="1" />
+    </radialGradient>
+    <linearGradient id="deltaGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe194" />
+      <stop offset="55%" stop-color="#ffcc66" />
+      <stop offset="100%" stop-color="#ff9c00" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="#05070b" />
+  <rect width="512" height="512" rx="96" fill="url(#bgGlow)" />
+  <rect x="42" y="42" width="246" height="24" rx="12" fill="#ff9c00" />
+  <rect x="302" y="42" width="96" height="24" rx="12" fill="#ffcc66" />
+  <rect x="412" y="42" width="58" height="24" rx="12" fill="#66b2ff" />
+  <rect x="42" y="446" width="112" height="24" rx="12" fill="#4cc9b0" />
+  <rect x="168" y="446" width="302" height="24" rx="12" fill="#ff9c00" />
+  <circle cx="256" cy="256" r="158" fill="none" stroke="#66b2ff" stroke-opacity="0.45" stroke-width="6" />
+  <path d="M256 118 C306 202 350 286 368 386 C322 342 292 320 256 318 C224 320 198 340 162 372 C178 282 212 198 256 118 Z" fill="#ff9c00" />
+  <path d="M256 150 C294 214 326 278 340 354 C306 320 282 304 256 302 C232 304 212 318 186 342 C198 274 224 210 256 150 Z" fill="url(#deltaGold)" />
+</svg>
