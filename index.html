@@ -636,6 +636,7 @@
             <button type="button" class="lcars-pill pill-muted" id="btn-hdr-momentum" title="Binary Momentum (0/1)">MOMENTUM: 0</button>
             <button type="button" class="lcars-pill pill-muted" id="btn-hdr-threat" title="Binary Threat (0/1)">THREAT: 0</button>
             <button type="button" class="lcars-pill pill-gold" id="btn-hdr-alert" title="Cycle Alert Status">CONDITION GREEN</button>
+            <button type="button" class="lcars-pill pill-blue" id="btn-hdr-ai" title="Configure Live OpenRouter AI Game Master">AI GM: OFFLINE HOLO</button>
             <button type="button" class="lcars-pill pill-blue" id="btn-hdr-sfx" title="Toggle LCARS Audio">AUDIO: ON</button>
             <button type="button" class="lcars-pill pill-active-momentum" id="btn-hdr-pin-save" title="Copy recovery snapshot to clipboard — press Ctrl+V to restore anytime, or paste into Antigravity Chat so Antigravity permanently pins your save to disk!">PIN SAVE</button>
             <button type="button" class="lcars-pill pill-amber" id="btn-hdr-saves" title="Open Player Character Save & Load Roster">CHARACTER SAVES</button>
@@ -705,6 +706,7 @@
             <div class="panel-header">
               <h2 class="panel-title">ANTIGRAVITY SUBSPACE INTERFACE</h2>
               <div class="btn-row">
+                <button type="button" class="lcars-btn sm" id="btn-bridge-ai-cfg" title="Connect OpenRouter for live, dynamic LLM Game Mastering (free openrouter/free router supported)">LIVE AI: OFF</button>
                 <button type="button" class="lcars-btn teal sm" id="btn-toggle-autoroll" title="When ON, replying in the console automatically rolls appropriate 2d20 checks and updates ship/combat/mission state">AUTO-ROLL &amp; STATE: ON</button>
                 <button type="button" class="lcars-btn secondary sm" id="btn-copy-packet" title="Copy your live Character, Ship, Act, & Roll telemetry to paste in Antigravity chat">COPY PACKET</button>
                 <button type="button" class="lcars-btn gold sm" id="btn-toggle-import" title="Paste a reply from Antigravity chat directly into this LCARS console">PASTE CHAT REPLY</button>
@@ -779,6 +781,64 @@
     </div>
   </div>
 
+  <!-- OPENROUTER LIVE AI GAME MASTER MODAL (BYOK, DEVICE-LOCAL KEY) -->
+  <div id="openrouter-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="or-modal-title">
+    <div class="modal-card" style="max-width:680px;">
+      <div class="panel-header">
+        <h2 class="panel-title" id="or-modal-title">OPENROUTER LIVE AI GAME MASTER</h2>
+        <button type="button" class="lcars-btn ghost sm" id="btn-close-or-modal">CLOSE &times;</button>
+      </div>
+      <div class="panel-body" style="overflow-y:auto; gap:11px;">
+        <div id="or-status-banner" style="padding:9px 11px; background:rgba(102,178,255,0.09); border-left:4px solid var(--lcars-tertiary); border-radius:6px; font-size:12.5px; color:var(--text-main);"></div>
+        <div class="btn-row" style="justify-content:space-between; align-items:center;">
+          <button type="button" class="lcars-btn ghost sm" id="btn-or-toggle-enabled">LIVE OPENROUTER AI: OFF</button>
+          <span style="font-family:var(--font-mono); font-size:11px; color:var(--text-muted);" id="or-active-model-badge">MODEL: openrouter/free</span>
+        </div>
+        <div>
+          <label class="field-label" for="inp-or-key">OPENROUTER API KEY (STORED ONLY ON THIS DEVICE)</label>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <input type="password" id="inp-or-key" autocomplete="off" spellcheck="false" placeholder="sk-or-v1-..." style="flex:1;" />
+            <button type="button" class="lcars-btn ghost sm" id="btn-or-show-key" style="white-space:nowrap;">SHOW</button>
+            <button type="button" class="lcars-btn danger sm" id="btn-or-clear-key" style="white-space:nowrap;">CLEAR</button>
+          </div>
+          <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
+            Saved only in this device's local browser storage — <strong>never</strong> included in character exports, clipboard snapshots, or GitHub. Recommended: set a <strong>$0</strong> or small credit limit at <code>openrouter.ai/settings/keys</code>.
+          </div>
+        </div>
+        <div>
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+            <label class="field-label" for="sel-or-model" style="margin:0;">MODEL SELECTION (DEFAULTS TO FREE $0 ROUTER)</label>
+            <button type="button" class="lcars-btn secondary sm" id="btn-or-refresh-models">REFRESH LIVE FREE MODELS</button>
+          </div>
+          <select id="sel-or-model"></select>
+        </div>
+        <div id="or-custom-model-wrap">
+          <label class="field-label" for="inp-or-custom-model">CUSTOM MODEL ID</label>
+          <input type="text" id="inp-or-custom-model" autocomplete="off" spellcheck="false" placeholder="e.g., anthropic/claude-sonnet-4.5 or any OpenRouter model ID" />
+        </div>
+        <div class="form-grid-2">
+          <div>
+            <label class="field-label" for="inp-or-temp">CREATIVITY / TEMPERATURE: <span id="lbl-or-temp">0.85</span></label>
+            <input type="range" id="inp-or-temp" min="0.4" max="1.1" step="0.05" value="0.85" style="width:100%; accent-color:var(--lcars-primary);" />
+          </div>
+          <div>
+            <label class="field-label" for="sel-or-history">CONVERSATION MEMORY</label>
+            <select id="sel-or-history">
+              <option value="6">Last 6 turns (Fastest / Lean)</option>
+              <option value="10" selected>Last 10 turns (Balanced)</option>
+              <option value="16">Last 16 turns (Deep Continuity)</option>
+            </select>
+          </div>
+        </div>
+        <div id="or-test-result" class="hidden" style="padding:8px 10px; background:var(--bg-input); border-left:3px solid var(--lcars-teal); border-radius:4px; font-family:var(--font-mono); font-size:11.5px;"></div>
+        <div class="btn-row" style="justify-content:space-between; padding-top:6px; border-top:1px solid var(--line-subtle);">
+          <button type="button" class="lcars-btn secondary sm" id="btn-or-test">TEST CONNECTION</button>
+          <button type="button" class="lcars-btn teal" id="btn-or-save">SAVE &amp; ACTIVATE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-box" class="toast hidden"></div>
 
   <script id="sta-disk-vault" type="application/json">{"v":1,"active_save_id":null,"roster":[]}</script>
@@ -791,6 +851,7 @@
        ====================================================================== */
     const STORAGE_KEY = "sta_captains_log_lcars_v1";
     const SAVES_ROSTER_KEY = "sta_captains_log_character_saves_v1";
+    const OPENROUTER_CFG_KEY = "sta_captains_log_openrouter_cfg_v1";
     const ATTRIBUTES = ["Control", "Daring", "Fitness", "Insight", "Presence", "Reason"];
     const DISCIPLINES = ["Command", "Conn", "Security", "Engineering", "Science", "Medicine"];
     const SHIP_SYSTEMS = ["Comms", "Computers", "Engines", "Sensors", "Structure", "Weapons"];
@@ -2195,12 +2256,10 @@
       return freshOpen;
     }
 
-    function synthesizeHoloGMReply(playerText, isRollInterpret = false, isContinueBeat = false) {
-      const st = App.state, ch = st.character, sh = st.ship, m = st.mission, exp = st.experience;
+    function prepareTurnMechanics(playerText, isRollInterpret = false, isContinueBeat = false) {
+      const st = App.state;
       ensureLivingStoryState(st);
-      const role = getRoleProfile(ch);
       const story = st.story;
-      const plot = story.plot;
       const crew = st.crew;
       const low = (playerText || "").toLowerCase();
 
@@ -2221,16 +2280,9 @@
           }
         : parsePlayerTurn(playerText, low, st, preMentioned);
 
-      const npc1 = parsed.primaryNPC;
-      const povNPC = parsed.povNPC;
-      const npc1SameRoom = (npc1.location === story.location);
-      const povSameRoom = (povNPC.location === story.location);
-      const playerLocInfo = getLocationInfo(story.location);
-      const povLocInfo = getLocationInfo(povNPC.location);
-
       const stateChanges = [...moveRes.notes];
 
-      // 2. Execute Auto-2d20 Roll & Game Mechanics Control (skipSave: true to coalesce storage write)
+      // Execute Auto-2d20 Roll & Game Mechanics Control once (skipSave: true to coalesce storage write)
       let rollRec = isRollInterpret ? st.roll_log[0] : null;
       if (!isRollInterpret && !isContinueBeat && parsed.needsRoll) {
         const s1 = parsed.rollMode === "ship_captain"
@@ -2250,6 +2302,31 @@
           `🎲 **2d20 Applied (${rollRec.formula}, TN ${rollRec.tn}):** **[${rollRec.raw_dice.join(", ")}]** → **${rollRec.succeeded ? "SUCCESS" : "SETBACK"}** (${rollRec.total_successes}/${rollRec.difficulty} succ)`
         );
       }
+
+      return { low, moveRes, parsed, stateChanges, rollRec };
+    }
+
+    function synthesizeHoloGMReply(playerText, isRollInterpret = false, isContinueBeat = false, precomputed = null) {
+      const st = App.state, ch = st.character, sh = st.ship, m = st.mission, exp = st.experience;
+      ensureLivingStoryState(st);
+      const role = getRoleProfile(ch);
+      const story = st.story;
+      const plot = story.plot;
+      const crew = st.crew;
+
+      const mech = precomputed || prepareTurnMechanics(playerText, isRollInterpret, isContinueBeat);
+      const low = mech.low;
+      const moveRes = mech.moveRes;
+      const parsed = mech.parsed;
+      const stateChanges = [...mech.stateChanges];
+      const rollRec = mech.rollRec;
+
+      const npc1 = parsed.primaryNPC;
+      const povNPC = parsed.povNPC;
+      const npc1SameRoom = (npc1.location === story.location);
+      const povSameRoom = (povNPC.location === story.location);
+      const playerLocInfo = getLocationInfo(story.location);
+      const povLocInfo = getLocationInfo(povNPC.location);
       const rollPassed = rollRec ? rollRec.succeeded : true;
 
       // 3. Alert, Combat & Plot Stage Transitions
@@ -2524,6 +2601,786 @@
     }
 
     /* ======================================================================
+       OPENROUTER LIVE AI GAME MASTER ENGINE (BYOK, DEVICE-LOCAL SECRET)
+       ====================================================================== */
+    const OPENROUTER_PRESET_MODELS = [
+      { id: "openrouter/free", label: "OpenRouter Free Router (Auto $0 — Recommended)" },
+      { id: "google/gemma-4-31b-it:free", label: "Google Gemma 4 31B (Free)" },
+      { id: "google/gemma-4-26b-a4b-it:free", label: "Google Gemma 4 26B A4B (Free)" },
+      { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "NVIDIA Nemotron 3 Ultra (Free)" },
+      { id: "nvidia/nemotron-3.5-super-vl:free", label: "NVIDIA Nemotron 3.5 Super (Free)" },
+      { id: "z-ai/glm-5.3:free", label: "Z.ai GLM 5.3 (Free)" },
+      { id: "custom", label: "Custom Model ID (enter below)" }
+    ];
+
+    function defaultOpenRouterConfig() {
+      return {
+        enabled: false,
+        apiKey: "",
+        model: "openrouter/free",
+        customModel: "",
+        temperature: 0.85,
+        historyWindow: 10,
+        lastUsedModel: ""
+      };
+    }
+
+    function loadOpenRouterConfig() {
+      const base = defaultOpenRouterConfig();
+      if (!HAS_BROWSER_STORAGE) return base;
+      try {
+        const raw = localStorage.getItem(OPENROUTER_CFG_KEY);
+        if (!raw) return base;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== "object") return base;
+        return {
+          enabled: Boolean(p.enabled),
+          apiKey: typeof p.apiKey === "string" ? p.apiKey.trim() : "",
+          model: typeof p.model === "string" && p.model.trim() ? p.model.trim() : "openrouter/free",
+          customModel: typeof p.customModel === "string" ? p.customModel.trim() : "",
+          temperature: Math.min(1.1, Math.max(0.4, Number(p.temperature) || 0.85)),
+          historyWindow: [6, 10, 16].includes(Number(p.historyWindow)) ? Number(p.historyWindow) : 10,
+          lastUsedModel: typeof p.lastUsedModel === "string" ? p.lastUsedModel : ""
+        };
+      } catch (_) {
+        return base;
+      }
+    }
+
+    function saveOpenRouterConfig() {
+      if (!HAS_BROWSER_STORAGE) return;
+      try {
+        localStorage.setItem(OPENROUTER_CFG_KEY, JSON.stringify({
+          enabled: Boolean(App.openRouter.enabled),
+          apiKey: String(App.openRouter.apiKey || "").trim(),
+          model: String(App.openRouter.model || "openrouter/free").trim(),
+          customModel: String(App.openRouter.customModel || "").trim(),
+          temperature: Math.min(1.1, Math.max(0.4, Number(App.openRouter.temperature) || 0.85)),
+          historyWindow: [6, 10, 16].includes(Number(App.openRouter.historyWindow)) ? Number(App.openRouter.historyWindow) : 10,
+          lastUsedModel: String(App.openRouter.lastUsedModel || "")
+        }));
+      } catch (_) {}
+    }
+
+    function isOpenRouterActive() {
+      return Boolean(App.openRouter?.enabled && String(App.openRouter?.apiKey || "").trim());
+    }
+
+    function getActiveOpenRouterModel() {
+      const cfg = App.openRouter || defaultOpenRouterConfig();
+      if (cfg.model === "custom") {
+        const cm = String(cfg.customModel || "").trim();
+        return cm || "openrouter/free";
+      }
+      return String(cfg.model || "openrouter/free").trim() || "openrouter/free";
+    }
+
+    function findCanonicalLocation(nameStr) {
+      const q = String(nameStr || "").trim().toLowerCase();
+      if (!q) return null;
+      const exact = SHIP_LOCATIONS.find(l => l.id.toLowerCase() === q);
+      if (exact) return exact.id;
+      const partial = SHIP_LOCATIONS.find(l => l.id.toLowerCase().includes(q) || q.includes(l.id.toLowerCase()));
+      return partial ? partial.id : null;
+    }
+
+    function buildOpenRouterMessages({ playerText = "", isRollInterpret = false, isContinueBeat = false, isNewEpisode = false, precomputed = null }) {
+      const st = App.state, ch = st.character, sh = st.ship, m = st.mission, exp = st.experience;
+      ensureLivingStoryState(st);
+      const role = getRoleProfile(ch);
+      const story = st.story;
+      const plot = story.plot;
+      const myLoc = story.location;
+      const myLocInfo = getLocationInfo(myLoc);
+
+      const crewMap = (st.crew || []).map(c => {
+        const here = c.location === myLoc ? "WITH YOU (same room)" : `OTHER DECK (${c.location})`;
+        return `- ${c.rank} ${c.name} (${c.roleLabel || c.roleKey}) [${c.personality || "Professional"}] — Location: ${c.location} [${here}] — Status: ${c.status || "On duty"}`;
+      }).join("\n");
+
+      const actsSummary = [1, 2, 3].map(a => {
+        const ao = m.acts[String(a)] || { scenes: [] };
+        const done = (ao.scenes || []).filter(Boolean).length;
+        const comps = (ao.complications || []).filter(cp => !cp.resolved).map(cp => cp.label).join(", ");
+        return `Act ${a}: ${done}/5 scenes complete${a === m.current_act ? " (ACTIVE)" : ""}${comps ? ` | Open complications: ${comps}` : ""}`;
+      }).join("\n");
+
+      const validLocations = SHIP_LOCATIONS.map(l => l.id).join(" | ");
+      const systemPrompt = [
+        `You are the live Star Trek Adventures: Captain's Log solo RPG Game Master (narrative director & crew ensemble voice).`,
+        `Write vivid, authentic Star Trek storytelling in 2–4 crisp paragraphs. Keep pacing dynamic and reactive: NPCs act with agency, occasionally cut away briefly to show crewmates on other decks, honor the player's non-Captain rank/role if they are not commanding, and NEVER speak, decide, or act on behalf of the player character.`,
+        ``,
+        `### SERIES & ERA`,
+        `- Era: ${exp.era_id} | Polity: ${exp.polity_id} | Tone: ${exp.tone_primary}`,
+        `- Active Directives: ${(exp.custom_directives || []).join("; ") || "Starfleet Prime Directive & Exploration"}`,
+        exp.custom_notes ? `- Custom GM Notes: ${exp.custom_notes}` : "",
+        ``,
+        `### PLAYER CHARACTER`,
+        `- ${ch.rank} ${ch.name} (${ch.pronouns || "they/them"}) — ${ch.species}, ${ch.assignment}`,
+        `- Role dynamic: ${role.isCommanding ? "Commanding Officer" : `Subordinate / Specialist officer (crew address player as "${role.salutation}")`}`,
+        `- Attributes: ${ATTRIBUTES.map(a => `${a} ${ch.attributes[a]}`).join(", ")}`,
+        `- Disciplines: ${DISCIPLINES.map(d => `${d} ${ch.disciplines[d]}`).join(", ")}`,
+        `- Focuses: ${(ch.focuses || []).join(", ") || "None"} | Hits: ${ch.hits}/${ch.max_hits}`,
+        `- Values: ${(ch.values || []).map(v => `${v.text}${v.challenged ? " (challenged)" : ""}`).join(" | ")}`,
+        ``,
+        `### STARSHIP`,
+        `- ${sh.name} (${sh.registry}) — ${sh.class_name}, Scale ${sh.scale}, Hull Hits ${sh.hits}/${sh.max_hits}`,
+        `- Damaged Systems: ${(sh.damaged_systems || []).join(", ") || "None"} | Quirk: ${sh.idiosyncrasy || "Standard"}`,
+        ``,
+        `### EPISODE & WORLD STATE`,
+        `- Episode: "${m.episode_title}" (${m.mission_type}) | Stardate ${m.stardate}`,
+        `- Objective: ${m.mission_prompt} | Incident/Theme: ${m.incident} / ${m.theme}`,
+        `- ${actsSummary.replace(/\n/g, " || ")}`,
+        `- Alert: ${exp.alert_condition.toUpperCase()} | Momentum: ${st.resources.momentum ? 1 : 0} | Threat: ${st.resources.threat ? 1 : 0} | Tension: ${story.tension}/5 | Beat: ${story.beat}`,
+        `- Active Advantages: ${(m.active_advantages || []).join(" | ") || "None"}`,
+        `- Active Complications: ${(m.active_complications || []).join(" | ") || "None"}`,
+        `- Discovered Clues: ${(story.clues || []).join(" | ") || "None yet"}`,
+        st.conflict?.active ? `- ACTIVE COMBAT: ${st.conflict.kind} vs ${st.conflict.enemy_name} (${st.conflict.enemy_hits}/${st.conflict.enemy_max_hits} enemy hits)` : `- Combat: Standby`,
+        `- Storyline Seed (Sector ${plot.sector}, Stage ${plot.stage}/5): Focal=${plot.focal_source} | Signal=${plot.signal_detail} | Stakes=${plot.stake_summary} | Counterpart=${plot.counterpart_name} (${plot.counterpart_vessel}, Trust ${plot.counterpart_trust}) | Hidden Truth (reveal organically, don't dump early): ${plot.secret_truth} | Core Dilemma: ${plot.dilemma_core}`,
+        ``,
+        `### SPATIAL LOCATION & CREW RADAR`,
+        `- Player Location: ${myLoc} (${myLocInfo.deck})`,
+        `- Valid Locations: ${validLocations}`,
+        crewMap,
+        `Respect who is WITH YOU (in-room dialogue) vs on OTHER DECKS (combadge/viewscreen link or brief cutaway POV).`,
+        ``,
+        `### MANDATORY STATE UPDATE FOOTER`,
+        `End EVERY response with a valid JSON block wrapped exactly in [STATE_UPDATE]...[/STATE_UPDATE] containing only fields that changed plus 3 tailored next-action suggestions:`,
+        `[STATE_UPDATE]{"player_location":null,"crew_moves":[{"name":"Crew Name","location":"Main Bridge","status":"brief action"}],"alert_condition":null,"momentum":null,"threat":null,"tension":null,"add_clue":null,"add_advantage":null,"add_complication":null,"advance_scene":false,"set_act":null,"start_combat":null,"end_combat":false,"ship_hit":0,"player_hit":0,"counterpart_trust_delta":0,"log_entry":null,"suggestions":["Action 1","Action 2","Action 3"]}[/STATE_UPDATE]`,
+        `Rules: omit or set null for unchanged fields. "suggestions" must be 3 vivid, specific in-character options referencing current crew/dilemma. "start_combat" if triggered: {"kind":"ship","enemy_name":"Vessel","enemy_scale":4}.`
+      ].filter(Boolean).join("\n");
+
+      const histWin = [6, 10, 16].includes(Number(App.openRouter?.historyWindow)) ? Number(App.openRouter.historyWindow) : 10;
+      const historyMsgs = (st.comms || [])
+        .filter(msg => !msg.is_pending && msg.content && !isNewEpisode)
+        .slice(-histWin)
+        .map(msg => ({
+          role: msg.sender === "player" ? "user" : "assistant",
+          content: String(msg.content).slice(0, 1400)
+        }));
+
+      let turnPrompt = "";
+      if (isNewEpisode) {
+        turnPrompt = `Launch a brand-new episode cold open for "${m.episode_title}" (${m.mission_type}) in Sector ${plot.sector}. Objective: ${m.mission_prompt}. Establish sensory atmosphere in ${myLoc}, have on-duty crew react in character, introduce the initial anomaly (${plot.signal_detail}) and a brief off-deck cutaway POV, and end with an urgent hook and [STATE_UPDATE] containing 3 tailored suggestions.`;
+      } else if (isRollInterpret) {
+        const lr = precomputed?.rollRec || st.roll_log?.[0];
+        turnPrompt = lr
+          ? `Dramatically narrate the consequence of this 2d20 Task Roll: "${lr.description}" (${lr.formula}${lr.focus ? " + " + lr.focus : ""}, TN ${lr.tn}) -> [${lr.raw_dice.join(", ")}] = ${lr.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${lr.total_successes}/${lr.difficulty} successes)${lr.momentum_gained ? ", gained +1 Momentum" : ""}${lr.threat_rolled ? ", rolled Threat (20)" : ""}. Advance the scene and include [STATE_UPDATE].`
+          : `Interpret the latest ship/scene development dynamically and include [STATE_UPDATE].`;
+      } else if (isContinueBeat) {
+        turnPrompt = `Continue the scene forward while the player observes from ${myLoc}. Have crewmates and the counterpart vessel (${plot.counterpart_vessel}) take concrete autonomous actions, escalate or complicate the situation organically, and give the player an immediate moment to react to. Include [STATE_UPDATE].`;
+      } else {
+        const notes = [];
+        if (precomputed?.moveRes?.notes?.length) notes.push(`Movement already applied: ${precomputed.moveRes.notes.join(" | ")}`);
+        if (precomputed?.rollRec) {
+          const r = precomputed.rollRec;
+          notes.push(`Deterministic 2d20 roll ALREADY executed by game engine (honor this EXACT result!): ${r.formula}${r.focus ? " + " + r.focus : ""}, TN ${r.tn} -> [${r.raw_dice.join(", ")}] = ${r.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${r.total_successes}/${r.difficulty} successes)${r.momentum_gained ? ", +1 Momentum gained" : ""}${r.threat_rolled ? ", Threat (20) rolled!" : ""}`);
+        }
+        turnPrompt = `Player (${ch.rank} ${ch.name} in ${myLoc}) says/does:\n"${playerText}"\n${notes.length ? "\n" + notes.join("\n") + "\n" : ""}\nReact vividly to what the player just said/did, keep crew spatial locations accurate, move NPCs/plot forward organically, and end with [STATE_UPDATE]{...}[/STATE_UPDATE].`;
+      }
+
+      return [
+        { role: "system", content: systemPrompt },
+        ...historyMsgs,
+        { role: "user", content: turnPrompt }
+      ];
+    }
+
+    function parseOpenRouterReply(rawContent) {
+      let text = String(rawContent || "").trim();
+      // Strip reasoning traces from reasoning-capable models
+      text = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+
+      let stateUpdate = null;
+      const parseJsonLoose = (candidate) => {
+        const cleaned = String(candidate || "").trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/i, "")
+          .trim();
+        try { return JSON.parse(cleaned); } catch (_) { return null; }
+      };
+
+      const tagMatch = text.match(/\[STATE_UPDATE\]([\s\S]*?)\[\/STATE_UPDATE\]/i);
+      if (tagMatch) {
+        stateUpdate = parseJsonLoose(tagMatch[1]);
+        text = text.replace(tagMatch[0], "").trim();
+      } else {
+        // Tolerate unclosed [STATE_UPDATE] at the end
+        const openTagMatch = text.match(/\[STATE_UPDATE\]([\s\S]*)$/i);
+        if (openTagMatch) {
+          const parsed = parseJsonLoose(openTagMatch[1]);
+          if (parsed && typeof parsed === "object") {
+            stateUpdate = parsed;
+            text = text.slice(0, openTagMatch.index).trim();
+          }
+        } else {
+          // Tolerate a trailing ```json {...} ``` block if a free model drops tags
+          const fenceMatch = text.match(/```json\s*(\{[\s\S]*?\})\s*```\s*$/i);
+          if (fenceMatch) {
+            const parsed = parseJsonLoose(fenceMatch[1]);
+            if (parsed && typeof parsed === "object" && ("suggestions" in parsed || "alert_condition" in parsed || "crew_moves" in parsed || "player_location" in parsed)) {
+              stateUpdate = parsed;
+              text = text.slice(0, fenceMatch.index).trim();
+            }
+          }
+        }
+      }
+
+      return { narrative: text || "(Subspace relay returned an empty narrative.)", stateUpdate };
+    }
+
+    function applyDynamicGMStateUpdate(st, mut, stateChanges) {
+      if (!mut || typeof mut !== "object") return [];
+      const m = st.mission, story = st.story, exp = st.experience, ch = st.character, sh = st.ship;
+      const plot = story.plot || {};
+
+      if (typeof mut.player_location === "string" && mut.player_location.trim()) {
+        const dest = findCanonicalLocation(mut.player_location);
+        if (dest && dest !== story.location) {
+          story.location = dest;
+          stateChanges.push(`📍 **Location Updated:** Moved to **${dest}** (${getLocationInfo(dest).deck})`);
+        }
+      }
+
+      if (Array.isArray(mut.crew_moves)) {
+        for (const cm of mut.crew_moves) {
+          if (!cm || !cm.name) continue;
+          const q = String(cm.name).toLowerCase();
+          const npc = (st.crew || []).find(c =>
+            c.name.toLowerCase() === q ||
+            q.includes(c.name.toLowerCase()) ||
+            c.name.toLowerCase().includes(q) ||
+            (c.roleLabel && c.roleLabel.toLowerCase().includes(q)) ||
+            (c.roleKey && c.roleKey.toLowerCase() === q)
+          );
+          if (!npc) continue;
+          if (typeof cm.location === "string" && cm.location.trim()) {
+            const nd = findCanonicalLocation(cm.location);
+            if (nd && nd !== npc.location) {
+              npc.location = nd;
+              stateChanges.push(`👥 **Crew Movement:** ${npc.rank} ${npc.name} → **${nd}**`);
+            }
+          }
+          if (typeof cm.status === "string" && cm.status.trim()) {
+            npc.status = cm.status.trim().slice(0, 90);
+          }
+        }
+      }
+
+      if (typeof mut.alert_condition === "string") {
+        const ac = mut.alert_condition.toLowerCase();
+        if (["green", "yellow", "red"].includes(ac) && ac !== exp.alert_condition) {
+          exp.alert_condition = ac;
+          stateChanges.push(`${ac === "red" ? "🚨" : ac === "yellow" ? "⚠️" : "🟢"} **Alert Status:** **${ac.toUpperCase()} ALERT**`);
+        }
+      }
+
+      if (typeof mut.momentum === "boolean" && mut.momentum !== Boolean(st.resources.momentum)) {
+        st.resources.momentum = mut.momentum;
+        stateChanges.push(`✨ **Momentum:** ${mut.momentum ? "Stored (1)" : "Spent / Clear (0)"}`);
+      }
+      if (typeof mut.threat === "boolean" && mut.threat !== Boolean(st.resources.threat)) {
+        st.resources.threat = mut.threat;
+        stateChanges.push(`! **Threat:** ${mut.threat ? "Active (1)" : "Cleared (0)"}`);
+      }
+      if (mut.tension !== null && mut.tension !== undefined && mut.tension !== "") {
+        const tn = Math.round(Number(mut.tension));
+        if (!Number.isNaN(tn) && tn >= 1 && tn <= 5 && tn !== story.tension) {
+          story.tension = tn;
+          stateChanges.push(`📈 **Scene Tension:** ${tn}/5`);
+        }
+      }
+      if (mut.counterpart_trust_delta) {
+        const dt = Math.max(-5, Math.min(5, Math.round(Number(mut.counterpart_trust_delta) || 0)));
+        if (dt !== 0) {
+          plot.counterpart_trust = Math.max(-6, Math.min(6, (plot.counterpart_trust || 0) + dt));
+          stateChanges.push(`🤝 **Counterpart Trust (${plot.counterpart_name}):** ${dt > 0 ? "+" : ""}${dt} (now ${plot.counterpart_trust})`);
+        }
+      }
+      if (typeof mut.add_clue === "string" && mut.add_clue.trim()) {
+        const clue = mut.add_clue.trim().slice(0, 140);
+        if (!story.clues.includes(clue)) {
+          story.clues.push(clue);
+          if (story.clues.length > 16) story.clues = story.clues.slice(-16);
+          stateChanges.push(`🔎 **Clue Logged:** ${clue}`);
+        }
+      }
+      if (typeof mut.add_advantage === "string" && mut.add_advantage.trim()) {
+        const adv = mut.add_advantage.trim().slice(0, 140);
+        m.active_advantages.push(adv);
+        stateChanges.push(`+ **Advantage Added:** ${adv}`);
+      }
+      if (typeof mut.add_complication === "string" && mut.add_complication.trim()) {
+        const comp = mut.add_complication.trim().slice(0, 140);
+        m.active_complications.push(comp);
+        const ao = m.acts[String(m.current_act)];
+        if (ao) ao.complications.push({ label: comp.split(":")[0].slice(0, 48), resolved: false });
+        stateChanges.push(`! **Complication Added:** ${comp}`);
+      }
+
+      if (mut.set_act !== null && mut.set_act !== undefined) {
+        const na = Math.round(Number(mut.set_act));
+        if ([1, 2, 3].includes(na) && na !== m.current_act) {
+          m.current_act = na;
+          stateChanges.push(`🎬 **Act Transition:** Entering **ACT ${na}**`);
+        }
+      } else if (mut.advance_scene === true) {
+        const ao = m.acts[String(m.current_act)];
+        if (ao) {
+          const idx = ao.scenes.indexOf(false);
+          if (idx >= 0) {
+            ao.scenes[idx] = true;
+            stateChanges.push(`📐 **Mission Tracker:** Act ${m.current_act}, Scene ${idx + 1} completed`);
+            plot.stage = Math.min(5, (plot.stage || 1) + 1);
+            if (idx === 4 && m.current_act < 3) {
+              m.current_act += 1;
+              stateChanges.push(`🎬 **Act Transition:** Entering **ACT ${m.current_act}**`);
+            }
+          }
+        }
+      }
+
+      if (mut.start_combat && typeof mut.start_combat === "object") {
+        const sc = mut.start_combat;
+        const maxH = Math.max(2, Math.min(8, Math.round(Number(sc.enemy_scale) || 3)));
+        st.conflict = {
+          active: true,
+          kind: sc.kind === "ship" ? "ship" : "personal",
+          enemy_name: String(sc.enemy_name || "Hostile Force").slice(0, 64),
+          enemy_scale: maxH,
+          enemy_hits: 0,
+          enemy_max_hits: maxH,
+          status: "ongoing"
+        };
+        if (st.conflict.kind === "ship") exp.alert_condition = "red";
+        stateChanges.push(`⚔️ **Combat Engaged:** ${st.conflict.kind === "ship" ? "Starship" : "Personal"} conflict vs *${st.conflict.enemy_name}*`);
+      } else if (mut.end_combat === true && st.conflict?.active) {
+        st.conflict.active = false;
+        stateChanges.push(`🕊️ **Combat Resolved:** Conflict stood down`);
+      }
+
+      const shDelta = Math.round(Number(mut.ship_hit) || 0);
+      if (shDelta > 0) {
+        sh.hits = Math.min(sh.max_hits, sh.hits + shDelta);
+        stateChanges.push(`💥 **Hull Damage:** +${shDelta} Hit (${sh.hits}/${sh.max_hits})`);
+      }
+      const plDelta = Math.round(Number(mut.player_hit) || 0);
+      if (plDelta > 0) {
+        ch.hits = Math.min(ch.max_hits, ch.hits + plDelta);
+        stateChanges.push(`🩹 **Personal Injury:** +${plDelta} Hit (${ch.hits}/${ch.max_hits})`);
+      }
+      if (typeof mut.log_entry === "string" && mut.log_entry.trim()) {
+        const role = getRoleProfile(ch);
+        st.captains_logs.unshift({
+          id: uid(),
+          act: m.current_act,
+          stardate: m.stardate,
+          title: `Act ${m.current_act} ${role.logPrefix} (AI Chronicle)`,
+          entry: mut.log_entry.trim().slice(0, 600),
+          timestamp: nowIso()
+        });
+        stateChanges.push(`📓 **Log Recorded:** Added supplemental entry to Logs & Archive`);
+      }
+
+      if (Array.isArray(mut.suggestions)) {
+        return mut.suggestions
+          .map(s => String(s || "").trim())
+          .filter(Boolean)
+          .slice(0, 3);
+      }
+      return [];
+    }
+
+    async function callOpenRouterChat(messages, signal, overrideModel = null, maxTokens = 950) {
+      const apiKey = String(App.openRouter?.apiKey || "").trim();
+      if (!apiKey) throw new Error("No OpenRouter API key configured.");
+      const requestedModel = overrideModel || getActiveOpenRouterModel();
+      const temp = Math.min(1.1, Math.max(0.4, Number(App.openRouter?.temperature) || 0.85));
+
+      const doFetch = async (modelId) => {
+        return fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          signal,
+          headers: {
+            "Authorization": `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://moving0954.github.io/star-trek-captains-log-solo-game/",
+            "X-Title": "Star Trek Adventures Captain's Log",
+            "X-OpenRouter-App-Visibility": "hidden"
+          },
+          body: JSON.stringify({
+            model: modelId,
+            messages,
+            temperature: temp,
+            max_tokens: maxTokens
+          })
+        });
+      };
+
+      let modelAttempted = requestedModel;
+      let res = await doFetch(modelAttempted);
+
+      if ([429, 502, 503].includes(res.status)) {
+        if (modelAttempted !== "openrouter/free") {
+          modelAttempted = "openrouter/free";
+          res = await doFetch(modelAttempted);
+        } else {
+          await new Promise(r => setTimeout(r, 1200));
+          res = await doFetch(modelAttempted);
+        }
+      }
+
+      if (!res.ok) {
+        let errDetail = `HTTP ${res.status}`;
+        try {
+          const errJson = await res.json();
+          if (errJson?.error?.message) errDetail = `HTTP ${res.status}: ${errJson.error.message}`;
+        } catch (_) {}
+        const err = new Error(errDetail);
+        err.status = res.status;
+        throw err;
+      }
+
+      const data = await res.json();
+      const content = data?.choices?.[0]?.message?.content;
+      if (!content) throw new Error("OpenRouter returned an empty response.");
+      const usedModel = data?.model || modelAttempted;
+      App.openRouter.lastUsedModel = usedModel;
+      saveOpenRouterConfig();
+      return { content, usedModel };
+    }
+
+    async function fetchOpenRouterFreeModels() {
+      const btn = document.getElementById("btn-or-refresh-models");
+      const statusEl = document.getElementById("or-test-result");
+      if (btn) { btn.disabled = true; btn.textContent = "LOADING..."; }
+      try {
+        const res = await fetch("https://openrouter.ai/api/v1/models");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const models = (json?.data || []).filter(m => {
+          const id = String(m?.id || "");
+          const p = m?.pricing;
+          const isFreePrice = p && String(p.prompt) === "0" && String(p.completion) === "0";
+          const isText = !m?.architecture?.output_modalities || m.architecture.output_modalities.includes("text");
+          return id && isText && (isFreePrice || id === "openrouter/free" || id.endsWith(":free"));
+        });
+        models.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        App.liveFreeModels = models.map(m => ({ id: m.id, label: `${m.name || m.id} (Free)` }));
+        renderOpenRouterModal(false);
+        if (statusEl) {
+          statusEl.classList.remove("hidden");
+          statusEl.style.borderLeftColor = "var(--lcars-teal)";
+          statusEl.textContent = `Loaded ${App.liveFreeModels.length} live $0 text models from OpenRouter!`;
+        }
+        playTone("tap");
+      } catch (err) {
+        if (statusEl) {
+          statusEl.classList.remove("hidden");
+          statusEl.style.borderLeftColor = "var(--lcars-crimson)";
+          statusEl.textContent = `Could not refresh live model list: ${err?.message || err}`;
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "REFRESH LIVE FREE MODELS"; }
+      }
+    }
+
+    function readOpenRouterModalFields() {
+      const keyInp = document.getElementById("inp-or-key");
+      const sel = document.getElementById("sel-or-model");
+      const customInp = document.getElementById("inp-or-custom-model");
+      const tempInp = document.getElementById("inp-or-temp");
+      const histSel = document.getElementById("sel-or-history");
+      if (keyInp) App.openRouter.apiKey = keyInp.value.trim();
+      if (sel) App.openRouter.model = sel.value || "openrouter/free";
+      if (customInp) App.openRouter.customModel = customInp.value.trim();
+      if (tempInp) App.openRouter.temperature = Math.min(1.1, Math.max(0.4, Number(tempInp.value) || 0.85));
+      if (histSel) App.openRouter.historyWindow = Number(histSel.value) || 10;
+    }
+
+    async function testOpenRouterConnection() {
+      readOpenRouterModalFields();
+      const statusEl = document.getElementById("or-test-result");
+      const testBtn = document.getElementById("btn-or-test");
+      if (!App.openRouter.apiKey) {
+        if (statusEl) {
+          statusEl.classList.remove("hidden");
+          statusEl.style.borderLeftColor = "var(--lcars-crimson)";
+          statusEl.textContent = "Paste an OpenRouter API key first (starts with sk-or-v1-...).";
+        }
+        return;
+      }
+      if (testBtn) { testBtn.disabled = true; testBtn.textContent = "TESTING..."; }
+      if (statusEl) {
+        statusEl.classList.remove("hidden");
+        statusEl.style.borderLeftColor = "var(--lcars-secondary)";
+        statusEl.textContent = `Testing OpenRouter relay with model "${getActiveOpenRouterModel()}"...`;
+      }
+      const t0 = Date.now();
+      try {
+        const { content, usedModel } = await callOpenRouterChat([
+          { role: "system", content: "Reply with one concise Starfleet computer acknowledgement (under 15 words)." },
+          { role: "user", content: "Subspace relay test. Confirm link." }
+        ], undefined, getActiveOpenRouterModel(), 60);
+        const ms = Date.now() - t0;
+        if (statusEl) {
+          statusEl.style.borderLeftColor = "var(--lcars-teal)";
+          statusEl.textContent = `CONNECTED (${ms}ms) • Model: ${usedModel} • "${content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().slice(0, 110)}"`;
+        }
+        playTone("hail");
+      } catch (err) {
+        if (statusEl) {
+          statusEl.style.borderLeftColor = "var(--lcars-crimson)";
+          statusEl.textContent = `CONNECTION FAILED: ${err?.message || err}`;
+        }
+        playTone("threat");
+      } finally {
+        if (testBtn) { testBtn.disabled = false; testBtn.textContent = "TEST CONNECTION"; }
+      }
+    }
+
+    function openOpenRouterModal() {
+      renderOpenRouterModal(true);
+      const modal = document.getElementById("openrouter-modal");
+      if (modal) modal.classList.remove("hidden");
+      playTone("tap");
+    }
+
+    function closeOpenRouterModal() {
+      const modal = document.getElementById("openrouter-modal");
+      if (modal) modal.classList.add("hidden");
+    }
+
+    function renderOpenRouterModal(syncInputs = true) {
+      const cfg = App.openRouter || defaultOpenRouterConfig();
+      const banner = document.getElementById("or-status-banner");
+      const toggleBtn = document.getElementById("btn-or-toggle-enabled");
+      const badge = document.getElementById("or-active-model-badge");
+      const keyInp = document.getElementById("inp-or-key");
+      const sel = document.getElementById("sel-or-model");
+      const customWrap = document.getElementById("or-custom-model-wrap");
+      const customInp = document.getElementById("inp-or-custom-model");
+      const tempInp = document.getElementById("inp-or-temp");
+      const tempLbl = document.getElementById("lbl-or-temp");
+      const histSel = document.getElementById("sel-or-history");
+
+      if (banner) {
+        if (IS_EMBEDDED_IFRAME) {
+          banner.innerHTML = `<strong style="color:var(--lcars-secondary);">SANDBOXED PREVIEW NOTE:</strong> OpenRouter API calls are blocked by the preview iframe's network policy. Open your <strong>GitHub Pages iPhone PWA</strong> (or a normal browser tab) to connect Live OpenRouter AI directly — this panel still lets you inspect the setup.`;
+        } else if (isOpenRouterActive()) {
+          banner.innerHTML = `<strong style="color:var(--lcars-teal);">LIVE OPENROUTER AI ACTIVE:</strong> Every turn is narrated dynamically by <code>${esc(getActiveOpenRouterModel())}</code> and automatically updates crew positions, clues, alerts, scenes, and suggestions. If offline or rate-limited, the game seamlessly falls back to the Offline Holo-GM.`;
+        } else {
+          banner.innerHTML = `<strong style="color:var(--lcars-tertiary);">OPTIONAL LIVE AI UPGRADE:</strong> Paste your free or paid OpenRouter API key below to replace scripted Holo-GM turns with dynamic LLM storytelling — <strong>no manual Antigravity copying needed</strong>. Defaults to OpenRouter's free <code>openrouter/free</code> ($0) router!`;
+        }
+      }
+
+      if (toggleBtn) {
+        toggleBtn.textContent = cfg.enabled ? "LIVE OPENROUTER AI: ON" : "LIVE OPENROUTER AI: OFF";
+        toggleBtn.className = `lcars-btn ${cfg.enabled ? "teal" : "ghost"} sm`;
+      }
+      if (badge) badge.textContent = `MODEL: ${getActiveOpenRouterModel()}`;
+
+      if (sel) {
+        const seen = new Set();
+        const combined = [];
+        for (const m of [...OPENROUTER_PRESET_MODELS, ...(App.liveFreeModels || [])]) {
+          if (seen.has(m.id)) continue;
+          seen.add(m.id);
+          combined.push(m);
+        }
+        // Keep "custom" at the very bottom
+        combined.sort((a, b) => (a.id === "custom" ? 1 : b.id === "custom" ? -1 : 0));
+        const curModel = syncInputs ? cfg.model : (sel.value || cfg.model);
+        sel.innerHTML = combined.map(m => `<option value="${esc(m.id)}" ${m.id === curModel ? "selected" : ""}>${esc(m.label)}</option>`).join("");
+        if (!combined.some(m => m.id === curModel)) sel.value = "openrouter/free";
+        if (customWrap) customWrap.classList.toggle("hidden", sel.value !== "custom");
+      }
+
+      if (syncInputs) {
+        if (keyInp) keyInp.value = cfg.apiKey || "";
+        if (customInp) customInp.value = cfg.customModel || "";
+        if (tempInp) tempInp.value = String(cfg.temperature || 0.85);
+        if (tempLbl) tempLbl.textContent = Number(cfg.temperature || 0.85).toFixed(2);
+        if (histSel) histSel.value = String(cfg.historyWindow || 10);
+      }
+    }
+
+    async function dispatchGameMasterTurn({
+      playerText = "",
+      isRollInterpret = false,
+      isContinueBeat = false,
+      isNewEpisode = false,
+      skipPlayerPush = false,
+      replaceLastAi = false,
+      existingFallbackOpen = null
+    } = {}) {
+      const st = App.state;
+      if (!st || st.phase !== "play") return;
+      if (App.aiBusy) {
+        showToast("TRANSMISSION IN PROGRESS — TAP CANCEL TO ABORT");
+        return;
+      }
+
+      if (playerText && !skipPlayerPush && !replaceLastAi) {
+        st.comms.push({
+          id: uid(),
+          sender: "player",
+          sender_label: `${st.character.rank} ${st.character.name}`.toUpperCase(),
+          timestamp: nowIso(),
+          content: playerText
+        });
+      }
+
+      // Offline Holo-GM path (instant, zero network)
+      if (!isOpenRouterActive()) {
+        if (isNewEpisode && existingFallbackOpen) {
+          st.comms.push(existingFallbackOpen);
+        } else {
+          const reply = synthesizeHoloGMReply(playerText, isRollInterpret, isContinueBeat);
+          if (replaceLastAi && st.comms.length && st.comms[st.comms.length - 1].sender !== "player") {
+            st.comms.pop();
+          }
+          st.comms.push(reply);
+        }
+        App.lastCommsKey = "";
+        saveState();
+        renderAll();
+        autoSnapshotToClipboard();
+        return;
+      }
+
+      // Live OpenRouter AI path — compute deterministic spatial move & 2d20 roll ONCE
+      let removedForRegen = null;
+      if (replaceLastAi && st.comms.length && st.comms[st.comms.length - 1].sender !== "player") {
+        removedForRegen = st.comms.pop();
+      }
+
+      const precomputed = isNewEpisode ? null : prepareTurnMechanics(playerText, isRollInterpret, isContinueBeat);
+      const pendingId = "pending_" + uid();
+      const targetModel = getActiveOpenRouterModel();
+      const pendingMsg = {
+        id: pendingId,
+        sender: "ship_computer",
+        is_pending: true,
+        sender_label: `OPENROUTER SUBSPACE RELAY // ${targetModel.toUpperCase()}`,
+        timestamp: nowIso(),
+        state_changes: precomputed?.stateChanges?.length ? [...precomputed.stateChanges] : [],
+        content: isNewEpisode
+          ? `Generating a dynamic opening scene for **"${st.mission.episode_title}"** via **${targetModel}**...`
+          : `Hailing **${targetModel}** — processing your orders, crew locations, and scene dynamics...`
+      };
+
+      const abortCtrl = new AbortController();
+      App.aiAbortCtrl = abortCtrl;
+      App.aiBusy = true;
+      const timeoutId = setTimeout(() => abortCtrl.abort(), 45000);
+
+      st.comms.push(pendingMsg);
+      App.lastCommsKey = "";
+      renderAll();
+
+      const removePending = () => {
+        const idx = st.comms.findIndex(msg => msg.id === pendingId);
+        if (idx >= 0) st.comms.splice(idx, 1);
+      };
+
+      try {
+        const messages = buildOpenRouterMessages({ playerText, isRollInterpret, isContinueBeat, isNewEpisode, precomputed });
+        const { content, usedModel } = await callOpenRouterChat(messages, abortCtrl.signal);
+        clearTimeout(timeoutId);
+        removePending();
+
+        const { narrative, stateUpdate } = parseOpenRouterReply(content);
+        const stateChanges = isNewEpisode
+          ? [`🚀 **NEW DYNAMIC EPISODE:** *"${st.mission.episode_title}"* (Sector ${st.story.plot.sector}) — Live AI GM initialized!`]
+          : [...(precomputed?.stateChanges || [])];
+
+        let suggestions = applyDynamicGMStateUpdate(st, stateUpdate, stateChanges);
+        if (!suggestions.length && existingFallbackOpen?.suggestions?.length) {
+          suggestions = existingFallbackOpen.suggestions;
+        }
+
+        if (!isNewEpisode) {
+          st.story.history.push({
+            beat: st.story.beat,
+            loc: st.story.location,
+            player: (playerText || "[Continue]").slice(0, 120),
+            npc: precomputed?.parsed?.primaryNPC?.name || "",
+            pov: precomputed?.parsed?.povNPC?.name || "",
+            stage: st.story.plot?.stage || 1
+          });
+          if (st.story.history.length > 14) st.story.history = st.story.history.slice(-14);
+        }
+
+        st.comms.push({
+          id: uid(),
+          sender: "antigravity",
+          sender_label: `OPENROUTER LIVE GM // ${usedModel}`,
+          timestamp: nowIso(),
+          state_changes: stateChanges,
+          content: narrative,
+          suggestions,
+          can_regen: true,
+          regen_meta: { playerText, isRollInterpret, isContinueBeat, isNewEpisode }
+        });
+
+        App.aiBusy = false;
+        App.aiAbortCtrl = null;
+        App.lastCommsKey = "";
+        playTone("hail");
+        saveState(true);
+        renderAll();
+        autoSnapshotToClipboard();
+      } catch (err) {
+        clearTimeout(timeoutId);
+        removePending();
+        App.aiBusy = false;
+        App.aiAbortCtrl = null;
+        App.lastCommsKey = "";
+
+        if (err && err.name === "AbortError") {
+          if (removedForRegen) st.comms.push(removedForRegen);
+          saveState();
+          renderAll();
+          showToast("TRANSMISSION CANCELLED");
+          return;
+        }
+
+        const reason = err?.message || "network unavailable";
+        const fallbackMsg = (isNewEpisode && existingFallbackOpen)
+          ? cloneData(existingFallbackOpen)
+          : synthesizeHoloGMReply(playerText, isRollInterpret, isContinueBeat, precomputed);
+        fallbackMsg.state_changes = [
+          `⚠️ **OpenRouter unavailable (${reason})** — Offline Holo-GM handled this turn so your game kept moving!`,
+          ...(fallbackMsg.state_changes || [])
+        ];
+        st.comms.push(fallbackMsg);
+        playTone("threat");
+        saveState(true);
+        renderAll();
+        autoSnapshotToClipboard();
+        showToast(`OPENROUTER FALLBACK: ${String(reason).slice(0, 60)}`);
+      }
+    }
+
+    function regenerateLastAITurn() {
+      const st = App.state;
+      if (!st || st.phase !== "play" || App.aiBusy) return;
+      const last = st.comms[st.comms.length - 1];
+      if (!last || !last.can_regen || !last.regen_meta) return;
+      const meta = last.regen_meta;
+      playTone("hail");
+      dispatchGameMasterTurn({
+        playerText: meta.playerText || "",
+        isRollInterpret: Boolean(meta.isRollInterpret),
+        isContinueBeat: Boolean(meta.isContinueBeat),
+        isNewEpisode: Boolean(meta.isNewEpisode),
+        skipPlayerPush: true,
+        replaceLastAi: true
+      });
+    }
+
+    /* ======================================================================
        MEMOIZED SVG GENERATORS (RANK PIPS, DELTAS, MSD SCHEMATICS)
        ====================================================================== */
     const rankSvgCache = new Map();
@@ -2652,7 +3509,11 @@
       autoClipboardSync: NEEDS_SANDBOX_SAFENET,
       lastClipboardSyncAt: "",
       storagePersisted: false,
-      iosInstallTipDismissed: false
+      iosInstallTipDismissed: false,
+      openRouter: loadOpenRouterConfig(),
+      aiBusy: false,
+      aiAbortCtrl: null,
+      liveFreeModels: []
     };
 
     let rosterCache = null;
@@ -3222,7 +4083,6 @@
       if (!st || st.phase !== "play") return;
       ensureLivingStoryState(st);
       const freshOpen = prepareNextProceduralEpisode(st);
-      st.comms.push(freshOpen);
       const role = getRoleProfile(st.character);
       const m = st.mission;
       st.captains_logs.unshift({
@@ -3231,11 +4091,19 @@
         entry: `${role.logPrefix}, Stardate ${m.stardate}. ${st.ship.name} has entered Sector ${st.story.plot.sector} on ${m.mission_type} orders: ${m.mission_prompt}.`,
         timestamp: nowIso()
       });
-      saveState(true);
-      autoSnapshotToClipboard();
-      playTone("hail");
-      showToast(`NEW EPISODE: ${m.episode_title.toUpperCase()}`);
-      renderAll();
+      if (isOpenRouterActive()) {
+        playTone("hail");
+        showToast(`NEW EPISODE: ${m.episode_title.toUpperCase()}`);
+        dispatchGameMasterTurn({ isNewEpisode: true, existingFallbackOpen: freshOpen });
+      } else {
+        st.comms.push(freshOpen);
+        App.lastCommsKey = "";
+        saveState(true);
+        autoSnapshotToClipboard();
+        playTone("hail");
+        showToast(`NEW EPISODE: ${m.episode_title.toUpperCase()}`);
+        renderAll();
+      }
     }
 
     function saveState(immediateRoster = false) {
@@ -3395,6 +4263,21 @@
       const ac = st.experience?.alert_condition || "green";
       aBtn.textContent = ac === "red" ? "RED ALERT" : ac === "yellow" ? "YELLOW ALERT" : "CONDITION GREEN";
       aBtn.className = `lcars-pill ${ac === "red" ? "pill-active-threat" : ac === "yellow" ? "pill-amber" : "pill-gold"}`;
+
+      const aiBtn = document.getElementById("btn-hdr-ai");
+      if (aiBtn) {
+        if (App.aiBusy) {
+          aiBtn.textContent = "AI GM: TRANSMITTING...";
+          aiBtn.className = "lcars-pill pill-amber";
+        } else if (isOpenRouterActive()) {
+          const shortM = getActiveOpenRouterModel().split("/").pop().replace(/:free$/, "");
+          aiBtn.textContent = `AI GM: ${shortM.toUpperCase().slice(0, 14)}`;
+          aiBtn.className = "lcars-pill pill-active-momentum";
+        } else {
+          aiBtn.textContent = "AI GM: OFFLINE HOLO";
+          aiBtn.className = "lcars-pill pill-blue";
+        }
+      }
 
       const sfx = st.phase === "creation" ? App.wizExp.sound_fx !== false : st.experience?.sound_fx !== false;
       document.getElementById("btn-hdr-sfx").textContent = sfx ? "AUDIO: ON" : "AUDIO: MUTE";
@@ -3922,6 +4805,20 @@
         </div>
       `;
 
+      const brAiBtn = document.getElementById("btn-bridge-ai-cfg");
+      if (brAiBtn) {
+        if (App.aiBusy) {
+          brAiBtn.textContent = "LIVE AI: SENDING...";
+          brAiBtn.className = "lcars-btn gold sm";
+        } else if (isOpenRouterActive()) {
+          brAiBtn.textContent = "LIVE AI: ON";
+          brAiBtn.className = "lcars-btn teal sm";
+        } else {
+          brAiBtn.textContent = "LIVE AI: OFF";
+          brAiBtn.className = "lcars-btn sm";
+        }
+      }
+
       const autoBtn = document.getElementById("btn-toggle-autoroll");
       if (autoBtn) {
         const ar = st.story?.auto_roll !== false;
@@ -3929,15 +4826,33 @@
         autoBtn.className = `lcars-btn ${ar ? "teal" : "ghost"} sm`;
       }
 
+      const sendHoloBtn = document.getElementById("btn-send-holo");
+      const contBtn = document.getElementById("btn-continue-scene");
+      const interpBtn = document.getElementById("btn-interpret-roll");
+      if (sendHoloBtn) {
+        sendHoloBtn.disabled = App.aiBusy;
+        sendHoloBtn.textContent = App.aiBusy ? "TRANSMITTING..." : (isOpenRouterActive() ? "TRANSMIT (LIVE AI)" : "TRANSMIT & REACT");
+      }
+      if (contBtn) contBtn.disabled = App.aiBusy;
+      if (interpBtn) interpBtn.disabled = App.aiBusy;
+
       // CENTER: COMMS FEED (diff-keyed so clicking stats/momentum/deltas preserves DOM & reading scroll position!)
       const feed = document.getElementById("comms-feed");
       const commsArr = st.comms || [];
-      const nextCommsKey = `${c.save_id || ""}:${commsArr.length}:${commsArr[commsArr.length - 1]?.id || ""}`;
+      const nextCommsKey = `${c.save_id || ""}:${commsArr.length}:${commsArr[commsArr.length - 1]?.id || ""}:${App.aiBusy ? 1 : 0}`;
       if (App.lastCommsKey !== nextCommsKey || !feed.childElementCount) {
         App.lastCommsKey = nextCommsKey;
-        feed.innerHTML = commsArr.map(msg => `
+        const lastIdx = commsArr.length - 1;
+        feed.innerHTML = commsArr.map((msg, idx) => `
           <article class="comm-msg ${esc(msg.sender)}">
-            <div class="comm-meta"><span>${esc(msg.sender_label)}</span><span>${esc((msg.timestamp||"").slice(11,19))} UTC</span></div>
+            <div class="comm-meta">
+              <span>${esc(msg.sender_label)}</span>
+              <span style="display:inline-flex; align-items:center; gap:6px;">
+                ${msg.is_pending ? `<button type="button" class="lcars-btn danger sm btn-cancel-ai" style="padding:2px 8px; font-size:10.5px;">CANCEL</button>` : ""}
+                ${(!App.aiBusy && idx === lastIdx && msg.can_regen && isOpenRouterActive()) ? `<button type="button" class="lcars-btn ghost sm btn-regen-ai" style="padding:2px 8px; font-size:10.5px;" title="Reroll this AI reply">↻ REGENERATE</button>` : ""}
+                <span>${esc((msg.timestamp||"").slice(11,19))} UTC</span>
+              </span>
+            </div>
             ${(msg.state_changes && msg.state_changes.length) ? `<div style="padding:7px 10px; margin-bottom:7px; background:rgba(76,201,176,0.1); border-left:3px solid var(--lcars-teal); border-radius:4px; font-size:12px; line-height:1.45;">${msg.state_changes.map(formatRich).join("<br/>")}</div>` : ""}
             <div class="comm-body">${formatRich(msg.content)}</div>
             ${(msg.suggestions||[]).length ? `<div class="comm-suggestions">${msg.suggestions.map(sg=>`<button type="button" class="chip-btn btn-sg" data-sg="${esc(sg)}">${esc(sg)}</button>`).join("")}</div>` : ""}
@@ -4265,9 +5180,8 @@
       sec.querySelectorAll(".btn-mc").forEach(b => b.onclick = () => { playTone("roll"); st.matrix_log.unshift(rollMatrix(b.dataset.m)); saveState(); renderDiceTab(); });
       sec.querySelectorAll(".btn-m2c").forEach(b => b.onclick = () => {
         playTone("hail");
-        st.comms.push({ id: uid(), sender: "player", sender_label: `${st.character.rank} ${st.character.name}`.toUpperCase(), timestamp: nowIso(), content: `Oracle Matrix Rolled: ${b.dataset.txt}` });
-        st.comms.push(synthesizeHoloGMReply(b.dataset.txt, false));
-        App.activeTab = "bridge"; saveState(); renderPlayView(); autoSnapshotToClipboard();
+        App.activeTab = "bridge";
+        dispatchGameMasterTurn({ playerText: `Oracle Matrix Rolled: ${b.dataset.txt}` });
       });
     }
 
@@ -4363,17 +5277,33 @@
             <div class="btn-row"><button type="button" class="lcars-btn" id="cx-sv">APPLY EXPERIENCE SETTINGS</button></div>
           </div>
         </div>
-        <div class="lcars-panel">
-          <div class="panel-header"><h3 class="panel-title">CHALLENGE A MISSION DIRECTIVE</h3></div>
-          <div class="panel-body">
-            <p style="margin:0; font-size:12.5px; color:var(--text-muted);">Cross out a Starfleet Directive when conscience demands it to <strong>Gain Momentum</strong> or <strong>Clear Threat</strong>.</p>
-            ${(exp.custom_directives||[]).map(d => {
-              const ch = (exp.challenged_directives||[]).includes(d);
-              return `<div class="value-item ${ch?"challenged":""}"><span class="v-text">${esc(d)}</span>${!ch?`<button type="button" class="lcars-btn danger sm btn-cd" data-d="${esc(d)}">CHALLENGE</button>`:`<span style="font-size:11px; color:var(--lcars-crimson);">CHALLENGED</span>`}</div>`;
-            }).join("")}
+        <div style="display:flex; flex-direction:column; gap:11px;">
+          <div class="lcars-panel" style="border-color:var(--lcars-teal);">
+            <div class="panel-header"><h3 class="panel-title">OPENROUTER LIVE AI GAME MASTER</h3><span class="panel-code">${isOpenRouterActive() ? "ONLINE" : "OFFLINE HOLO"}</span></div>
+            <div class="panel-body">
+              <p style="margin:0; font-size:12.5px; color:var(--text-muted);">
+                ${isOpenRouterActive()
+                  ? `Connected via <strong>${esc(getActiveOpenRouterModel())}</strong>. Every turn reacts dynamically with your crew, locations, alerts, clues, and 2d20 rolls — no manual Antigravity copying needed.`
+                  : `Optionally connect your own OpenRouter API key (defaults to the free <code>openrouter/free</code> $0 router) for dynamic LLM Game Mastering directly on your iPhone.`}
+              </p>
+              <div class="btn-row">
+                <button type="button" class="lcars-btn ${isOpenRouterActive() ? "teal" : "gold"} sm" id="cx-open-or">${isOpenRouterActive() ? "MANAGE OPENROUTER AI" : "CONFIGURE OPENROUTER AI"}</button>
+              </div>
+            </div>
+          </div>
+          <div class="lcars-panel">
+            <div class="panel-header"><h3 class="panel-title">CHALLENGE A MISSION DIRECTIVE</h3></div>
+            <div class="panel-body">
+              <p style="margin:0; font-size:12.5px; color:var(--text-muted);">Cross out a Starfleet Directive when conscience demands it to <strong>Gain Momentum</strong> or <strong>Clear Threat</strong>.</p>
+              ${(exp.custom_directives||[]).map(d => {
+                const ch = (exp.challenged_directives||[]).includes(d);
+                return `<div class="value-item ${ch?"challenged":""}"><span class="v-text">${esc(d)}</span>${!ch?`<button type="button" class="lcars-btn danger sm btn-cd" data-d="${esc(d)}">CHALLENGE</button>`:`<span style="font-size:11px; color:var(--lcars-crimson);">CHALLENGED</span>`}</div>`;
+              }).join("")}
+            </div>
           </div>
         </div>
       </div>`;
+      document.getElementById("cx-open-or").onclick = openOpenRouterModal;
       document.getElementById("cx-sv").onclick = () => {
         exp.ui_theme = document.getElementById("cx-th").value;
         exp.tone_primary = document.getElementById("cx-tn").value.trim();
@@ -4411,6 +5341,9 @@
         App.state.experience.alert_condition = c === "green" ? "yellow" : c === "yellow" ? "red" : "green";
         playTone(App.state.experience.alert_condition === "red" ? "threat" : "tap"); saveState(); renderAll();
       };
+      document.getElementById("btn-hdr-ai").onclick = openOpenRouterModal;
+      const brAiCfgBtn = document.getElementById("btn-bridge-ai-cfg");
+      if (brAiCfgBtn) brAiCfgBtn.onclick = openOpenRouterModal;
       document.getElementById("btn-hdr-sfx").onclick = () => {
         if (App.state.phase === "creation") App.wizExp.sound_fx = !App.wizExp.sound_fx;
         else { App.state.experience.sound_fx = !App.state.experience.sound_fx; saveState(); }
@@ -4524,9 +5457,7 @@
               ? "Beam over with an away team to the Away Mission Site to investigate firsthand."
               : `Take the turbolift to ${dest} to check in on station status.`;
             playTone("hail");
-            st.comms.push({ id: uid(), sender: "player", sender_label: `${st.character.rank} ${st.character.name}`.toUpperCase(), timestamp: nowIso(), content: moveCmd });
-            st.comms.push(synthesizeHoloGMReply(moveCmd, false, false));
-            saveState(); renderAll(); autoSnapshotToClipboard();
+            dispatchGameMasterTurn({ playerText: moveCmd });
           }
           return;
         }
@@ -4552,8 +5483,18 @@
         }
       });
 
-      // Delegated Comms Suggestion Chips
+      // Delegated Comms Suggestion Chips, Cancel AI & Regenerate AI
       document.getElementById("comms-feed").addEventListener("click", e => {
+        const cancelBtn = e.target.closest(".btn-cancel-ai");
+        if (cancelBtn) {
+          if (App.aiAbortCtrl) App.aiAbortCtrl.abort();
+          return;
+        }
+        const regenBtn = e.target.closest(".btn-regen-ai");
+        if (regenBtn) {
+          regenerateLastAITurn();
+          return;
+        }
         const sgBtn = e.target.closest(".btn-sg");
         if (!sgBtn) return;
         playTone("tap");
@@ -4562,11 +5503,85 @@
         inp.focus();
       });
 
+      // OpenRouter Live AI Modal Events
+      const orModal = document.getElementById("openrouter-modal");
+      document.getElementById("btn-close-or-modal").onclick = closeOpenRouterModal;
+      orModal.addEventListener("click", e => { if (e.target === orModal) closeOpenRouterModal(); });
+      document.getElementById("btn-or-toggle-enabled").onclick = () => {
+        App.openRouter.enabled = !App.openRouter.enabled;
+        playTone("tap");
+        renderOpenRouterModal(false);
+      };
+      document.getElementById("btn-or-show-key").onclick = () => {
+        const k = document.getElementById("inp-or-key");
+        const b = document.getElementById("btn-or-show-key");
+        if (!k || !b) return;
+        const show = k.type === "password";
+        k.type = show ? "text" : "password";
+        b.textContent = show ? "HIDE" : "SHOW";
+      };
+      document.getElementById("btn-or-clear-key").onclick = () => {
+        App.openRouter.apiKey = "";
+        App.openRouter.enabled = false;
+        const k = document.getElementById("inp-or-key");
+        if (k) k.value = "";
+        saveOpenRouterConfig();
+        renderOpenRouterModal(false);
+        renderHeader();
+        if (App.state?.phase === "play") renderPlayView();
+        playTone("threat");
+        showToast("OPENROUTER API KEY CLEARED FROM THIS DEVICE");
+      };
+      document.getElementById("sel-or-model").onchange = () => {
+        const sel = document.getElementById("sel-or-model");
+        const customWrap = document.getElementById("or-custom-model-wrap");
+        const badge = document.getElementById("or-active-model-badge");
+        App.openRouter.model = sel.value || "openrouter/free";
+        if (customWrap) customWrap.classList.toggle("hidden", sel.value !== "custom");
+        if (badge) badge.textContent = `MODEL: ${getActiveOpenRouterModel()}`;
+      };
+      document.getElementById("inp-or-custom-model").oninput = e => {
+        App.openRouter.customModel = e.target.value.trim();
+        const badge = document.getElementById("or-active-model-badge");
+        if (badge) badge.textContent = `MODEL: ${getActiveOpenRouterModel()}`;
+      };
+      document.getElementById("inp-or-temp").oninput = e => {
+        const v = Number(e.target.value) || 0.85;
+        App.openRouter.temperature = v;
+        const lbl = document.getElementById("lbl-or-temp");
+        if (lbl) lbl.textContent = v.toFixed(2);
+      };
+      document.getElementById("btn-or-refresh-models").onclick = fetchOpenRouterFreeModels;
+      document.getElementById("btn-or-test").onclick = testOpenRouterConnection;
+      document.getElementById("btn-or-save").onclick = () => {
+        readOpenRouterModalFields();
+        if (App.openRouter.apiKey && !App.openRouter.enabled) {
+          App.openRouter.enabled = true;
+        }
+        saveOpenRouterConfig();
+        closeOpenRouterModal();
+        playTone("hail");
+        renderHeader();
+        if (App.state?.phase === "play") {
+          App.lastCommsKey = "";
+          renderPlayView();
+        }
+        showToast(
+          isOpenRouterActive()
+            ? `LIVE AI ACTIVE: ${getActiveOpenRouterModel().toUpperCase()}`
+            : "OPENROUTER SETTINGS SAVED (OFFLINE HOLO-GM ACTIVE)"
+        );
+      };
+
       // Save Roster Modal Events (delegated list actions)
       const saveModal = document.getElementById("save-roster-modal");
       document.getElementById("btn-close-save-modal").onclick = closeSaveRosterModal;
       saveModal.addEventListener("click", e => { if (e.target === saveModal) closeSaveRosterModal(); });
-      document.addEventListener("keydown", e => { if (e.key === "Escape" && !saveModal.classList.contains("hidden")) closeSaveRosterModal(); });
+      document.addEventListener("keydown", e => {
+        if (e.key !== "Escape") return;
+        if (!orModal.classList.contains("hidden")) closeOpenRouterModal();
+        else if (!saveModal.classList.contains("hidden")) closeSaveRosterModal();
+      });
       document.getElementById("btn-modal-save-now").onclick = () => {
         if (App.state?.phase !== "play") return;
         const rec = upsertCharacterSave(App.state, true);
@@ -4654,11 +5669,10 @@
       });
       commsForm.onsubmit = e => {
         e.preventDefault();
+        if (App.aiBusy) { showToast("TRANSMISSION IN PROGRESS — TAP CANCEL TO ABORT"); return; }
         const txt = commsInput.value.trim(); if (!txt) return;
         commsInput.value = ""; playTone("hail");
-        App.state.comms.push({ id: uid(), sender: "player", sender_label: `${App.state.character.rank} ${App.state.character.name}`.toUpperCase(), timestamp: nowIso(), content: txt });
-        App.state.comms.push(synthesizeHoloGMReply(txt, false, false));
-        saveState(); renderAll(); autoSnapshotToClipboard();
+        dispatchGameMasterTurn({ playerText: txt });
       };
 
       document.getElementById("btn-send-and-copy").onclick = () => {
@@ -4700,16 +5714,14 @@
 
       document.getElementById("btn-continue-scene").onclick = () => {
         playTone("hail");
-        App.state.comms.push(synthesizeHoloGMReply("", false, true));
-        saveState(); renderAll(); autoSnapshotToClipboard();
+        dispatchGameMasterTurn({ isContinueBeat: true });
       };
 
       document.getElementById("btn-interpret-roll").onclick = () => {
         const lr = App.state.roll_log[0];
         if (!lr) { showToast("ROLL A 2D20 TASK FIRST!"); return; }
         playTone("hail");
-        App.state.comms.push(synthesizeHoloGMReply("", true, false));
-        saveState(); renderAll(); autoSnapshotToClipboard();
+        dispatchGameMasterTurn({ isRollInterpret: true });
       };
 
       const drawer = document.getElementById("ag-import-drawer");
