@@ -781,11 +781,11 @@
     </div>
   </div>
 
-  <!-- OPENROUTER LIVE AI GAME MASTER MODAL (BYOK, DEVICE-LOCAL KEY) -->
+  <!-- OPENROUTER LIVE AI GAME MASTER MODAL (BYOK, FREE-TIER LOCKED, DEVICE-LOCAL KEY) -->
   <div id="openrouter-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="or-modal-title">
     <div class="modal-card" style="max-width:680px;">
       <div class="panel-header">
-        <h2 class="panel-title" id="or-modal-title">OPENROUTER LIVE AI GAME MASTER</h2>
+        <h2 class="panel-title" id="or-modal-title">OPENROUTER LIVE AI — FREE TIER LOCKED ($0)</h2>
         <button type="button" class="lcars-btn ghost sm" id="btn-close-or-modal">CLOSE &times;</button>
       </div>
       <div class="panel-body" style="overflow-y:auto; gap:11px;">
@@ -802,19 +802,15 @@
             <button type="button" class="lcars-btn danger sm" id="btn-or-clear-key" style="white-space:nowrap;">CLEAR</button>
           </div>
           <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
-            Saved only in this device's local browser storage — <strong>never</strong> included in character exports, clipboard snapshots, or GitHub. Recommended: set a <strong>$0</strong> or small credit limit at <code>openrouter.ai/settings/keys</code>.
+            Saved only in this device's local browser storage — <strong>never</strong> included in character exports, clipboard snapshots, or GitHub. This app locks all requests strictly to <strong>$0 free-tier models</strong> (<code>openrouter/free</code> and <code>*:free</code>). For extra safety, you can also set a <strong>$0</strong> credit limit at <code>openrouter.ai/settings/keys</code>.
           </div>
         </div>
         <div>
           <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-            <label class="field-label" for="sel-or-model" style="margin:0;">MODEL SELECTION (DEFAULTS TO FREE $0 ROUTER)</label>
+            <label class="field-label" for="sel-or-model" style="margin:0;">FREE-TIER MODEL SELECTION (LOCKED TO $0 :FREE / OPENROUTER/FREE)</label>
             <button type="button" class="lcars-btn secondary sm" id="btn-or-refresh-models">REFRESH LIVE FREE MODELS</button>
           </div>
           <select id="sel-or-model"></select>
-        </div>
-        <div id="or-custom-model-wrap">
-          <label class="field-label" for="inp-or-custom-model">CUSTOM MODEL ID</label>
-          <input type="text" id="inp-or-custom-model" autocomplete="off" spellcheck="false" placeholder="e.g., anthropic/claude-sonnet-4.5 or any OpenRouter model ID" />
         </div>
         <div class="form-grid-2">
           <div>
@@ -2609,16 +2605,25 @@
       { id: "google/gemma-4-26b-a4b-it:free", label: "Google Gemma 4 26B A4B (Free)" },
       { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "NVIDIA Nemotron 3 Ultra (Free)" },
       { id: "nvidia/nemotron-3.5-super-vl:free", label: "NVIDIA Nemotron 3.5 Super (Free)" },
-      { id: "z-ai/glm-5.3:free", label: "Z.ai GLM 5.3 (Free)" },
-      { id: "custom", label: "Custom Model ID (enter below)" }
+      { id: "z-ai/glm-5.3:free", label: "Z.ai GLM 5.3 (Free)" }
     ];
+
+    function isFreeOpenRouterModel(modelId) {
+      const id = String(modelId || "").trim();
+      if (!id || /\s/.test(id)) return false;
+      return id === "openrouter/free" || id.endsWith(":free");
+    }
+
+    function enforceFreeOpenRouterModel(modelId) {
+      const id = String(modelId || "").trim();
+      return isFreeOpenRouterModel(id) ? id : "openrouter/free";
+    }
 
     function defaultOpenRouterConfig() {
       return {
         enabled: false,
         apiKey: "",
         model: "openrouter/free",
-        customModel: "",
         temperature: 0.85,
         historyWindow: 10,
         lastUsedModel: ""
@@ -2636,8 +2641,7 @@
         return {
           enabled: Boolean(p.enabled),
           apiKey: typeof p.apiKey === "string" ? p.apiKey.trim() : "",
-          model: typeof p.model === "string" && p.model.trim() ? p.model.trim() : "openrouter/free",
-          customModel: typeof p.customModel === "string" ? p.customModel.trim() : "",
+          model: enforceFreeOpenRouterModel(p.model),
           temperature: Math.min(1.1, Math.max(0.4, Number(p.temperature) || 0.85)),
           historyWindow: [6, 10, 16].includes(Number(p.historyWindow)) ? Number(p.historyWindow) : 10,
           lastUsedModel: typeof p.lastUsedModel === "string" ? p.lastUsedModel : ""
@@ -2650,11 +2654,12 @@
     function saveOpenRouterConfig() {
       if (!HAS_BROWSER_STORAGE) return;
       try {
+        const safeModel = enforceFreeOpenRouterModel(App.openRouter.model);
+        App.openRouter.model = safeModel;
         localStorage.setItem(OPENROUTER_CFG_KEY, JSON.stringify({
           enabled: Boolean(App.openRouter.enabled),
           apiKey: String(App.openRouter.apiKey || "").trim(),
-          model: String(App.openRouter.model || "openrouter/free").trim(),
-          customModel: String(App.openRouter.customModel || "").trim(),
+          model: safeModel,
           temperature: Math.min(1.1, Math.max(0.4, Number(App.openRouter.temperature) || 0.85)),
           historyWindow: [6, 10, 16].includes(Number(App.openRouter.historyWindow)) ? Number(App.openRouter.historyWindow) : 10,
           lastUsedModel: String(App.openRouter.lastUsedModel || "")
@@ -2667,12 +2672,7 @@
     }
 
     function getActiveOpenRouterModel() {
-      const cfg = App.openRouter || defaultOpenRouterConfig();
-      if (cfg.model === "custom") {
-        const cm = String(cfg.customModel || "").trim();
-        return cm || "openrouter/free";
-      }
-      return String(cfg.model || "openrouter/free").trim() || "openrouter/free";
+      return enforceFreeOpenRouterModel(App.openRouter?.model);
     }
 
     function findCanonicalLocation(nameStr) {
@@ -2994,10 +2994,15 @@
     async function callOpenRouterChat(messages, signal, overrideModel = null, maxTokens = 950) {
       const apiKey = String(App.openRouter?.apiKey || "").trim();
       if (!apiKey) throw new Error("No OpenRouter API key configured.");
-      const requestedModel = overrideModel || getActiveOpenRouterModel();
+      const requestedModel = (overrideModel !== null && overrideModel !== undefined)
+        ? String(overrideModel).trim()
+        : getActiveOpenRouterModel();
       const temp = Math.min(1.1, Math.max(0.4, Number(App.openRouter?.temperature) || 0.85));
 
       const doFetch = async (modelId) => {
+        if (!isFreeOpenRouterModel(modelId)) {
+          throw new Error(`Blocked non-free OpenRouter model "${modelId}". Requests are locked strictly to free-tier models (openrouter/free or *:free).`);
+        }
         return fetch("https://openrouter.ai/api/v1/chat/completions", {
           method: "POST",
           signal,
@@ -3059,19 +3064,20 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const json = await res.json();
         const models = (json?.data || []).filter(m => {
-          const id = String(m?.id || "");
+          const id = String(m?.id || "").trim();
+          if (!isFreeOpenRouterModel(id)) return false;
           const p = m?.pricing;
-          const isFreePrice = p && String(p.prompt) === "0" && String(p.completion) === "0";
+          if (p && (String(p.prompt) !== "0" || String(p.completion) !== "0")) return false;
           const isText = !m?.architecture?.output_modalities || m.architecture.output_modalities.includes("text");
-          return id && isText && (isFreePrice || id === "openrouter/free" || id.endsWith(":free"));
+          return isText;
         });
         models.sort((a, b) => String(a.id).localeCompare(String(b.id)));
-        App.liveFreeModels = models.map(m => ({ id: m.id, label: `${m.name || m.id} (Free)` }));
+        App.liveFreeModels = models.map(m => ({ id: String(m.id).trim(), label: `${m.name || m.id} (Free)` }));
         renderOpenRouterModal(false);
         if (statusEl) {
           statusEl.classList.remove("hidden");
           statusEl.style.borderLeftColor = "var(--lcars-teal)";
-          statusEl.textContent = `Loaded ${App.liveFreeModels.length} live $0 text models from OpenRouter!`;
+          statusEl.textContent = `Loaded ${App.liveFreeModels.length} live $0 free-tier text models (openrouter/free & *:free only)!`;
         }
         playTone("tap");
       } catch (err) {
@@ -3088,12 +3094,10 @@
     function readOpenRouterModalFields() {
       const keyInp = document.getElementById("inp-or-key");
       const sel = document.getElementById("sel-or-model");
-      const customInp = document.getElementById("inp-or-custom-model");
       const tempInp = document.getElementById("inp-or-temp");
       const histSel = document.getElementById("sel-or-history");
       if (keyInp) App.openRouter.apiKey = keyInp.value.trim();
-      if (sel) App.openRouter.model = sel.value || "openrouter/free";
-      if (customInp) App.openRouter.customModel = customInp.value.trim();
+      if (sel) App.openRouter.model = enforceFreeOpenRouterModel(sel.value);
       if (tempInp) App.openRouter.temperature = Math.min(1.1, Math.max(0.4, Number(tempInp.value) || 0.85));
       if (histSel) App.openRouter.historyWindow = Number(histSel.value) || 10;
     }
@@ -3158,19 +3162,17 @@
       const badge = document.getElementById("or-active-model-badge");
       const keyInp = document.getElementById("inp-or-key");
       const sel = document.getElementById("sel-or-model");
-      const customWrap = document.getElementById("or-custom-model-wrap");
-      const customInp = document.getElementById("inp-or-custom-model");
       const tempInp = document.getElementById("inp-or-temp");
       const tempLbl = document.getElementById("lbl-or-temp");
       const histSel = document.getElementById("sel-or-history");
 
       if (banner) {
         if (IS_EMBEDDED_IFRAME) {
-          banner.innerHTML = `<strong style="color:var(--lcars-secondary);">SANDBOXED PREVIEW NOTE:</strong> OpenRouter API calls are blocked by the preview iframe's network policy. Open your <strong>GitHub Pages iPhone PWA</strong> (or a normal browser tab) to connect Live OpenRouter AI directly — this panel still lets you inspect the setup.`;
+          banner.innerHTML = `<strong style="color:var(--lcars-secondary);">SANDBOXED PREVIEW NOTE:</strong> OpenRouter API calls are blocked by the preview iframe's network policy. Open your <strong>GitHub Pages iPhone PWA</strong> (or a normal browser tab) to connect Live OpenRouter AI directly — this panel still lets you inspect the setup. <strong>FREE-TIER LOCK ACTIVE ($0 ONLY).</strong>`;
         } else if (isOpenRouterActive()) {
-          banner.innerHTML = `<strong style="color:var(--lcars-teal);">LIVE OPENROUTER AI ACTIVE:</strong> Every turn is narrated dynamically by <code>${esc(getActiveOpenRouterModel())}</code> and automatically updates crew positions, clues, alerts, scenes, and suggestions. If offline or rate-limited, the game seamlessly falls back to the Offline Holo-GM.`;
+          banner.innerHTML = `<strong style="color:var(--lcars-teal);">FREE-TIER LOCK ACTIVE ($0 ONLY) — LIVE AI ON:</strong> Every turn is narrated dynamically by <code>${esc(getActiveOpenRouterModel())}</code> and automatically updates crew positions, clues, alerts, scenes, and suggestions. Paid models are blocked; if offline or rate-limited, the game seamlessly falls back to the Offline Holo-GM.`;
         } else {
-          banner.innerHTML = `<strong style="color:var(--lcars-tertiary);">OPTIONAL LIVE AI UPGRADE:</strong> Paste your free or paid OpenRouter API key below to replace scripted Holo-GM turns with dynamic LLM storytelling — <strong>no manual Antigravity copying needed</strong>. Defaults to OpenRouter's free <code>openrouter/free</code> ($0) router!`;
+          banner.innerHTML = `<strong style="color:var(--lcars-teal);">FREE-TIER LOCK ACTIVE ($0 ONLY):</strong> Paste your OpenRouter API key below to replace scripted Holo-GM turns with dynamic LLM storytelling — <strong>no manual Antigravity copying needed</strong>. All requests are strictly locked to <code>openrouter/free</code> and <code>*:free</code> models.`;
         }
       }
 
@@ -3178,27 +3180,23 @@
         toggleBtn.textContent = cfg.enabled ? "LIVE OPENROUTER AI: ON" : "LIVE OPENROUTER AI: OFF";
         toggleBtn.className = `lcars-btn ${cfg.enabled ? "teal" : "ghost"} sm`;
       }
-      if (badge) badge.textContent = `MODEL: ${getActiveOpenRouterModel()}`;
+      if (badge) badge.textContent = `MODEL: ${getActiveOpenRouterModel()} (FREE LOCK)`;
 
       if (sel) {
         const seen = new Set();
         const combined = [];
         for (const m of [...OPENROUTER_PRESET_MODELS, ...(App.liveFreeModels || [])]) {
-          if (seen.has(m.id)) continue;
+          if (!m || !isFreeOpenRouterModel(m.id) || seen.has(m.id)) continue;
           seen.add(m.id);
           combined.push(m);
         }
-        // Keep "custom" at the very bottom
-        combined.sort((a, b) => (a.id === "custom" ? 1 : b.id === "custom" ? -1 : 0));
-        const curModel = syncInputs ? cfg.model : (sel.value || cfg.model);
+        const curModel = enforceFreeOpenRouterModel(syncInputs ? cfg.model : sel.value);
         sel.innerHTML = combined.map(m => `<option value="${esc(m.id)}" ${m.id === curModel ? "selected" : ""}>${esc(m.label)}</option>`).join("");
-        if (!combined.some(m => m.id === curModel)) sel.value = "openrouter/free";
-        if (customWrap) customWrap.classList.toggle("hidden", sel.value !== "custom");
+        sel.value = combined.some(m => m.id === curModel) ? curModel : "openrouter/free";
       }
 
       if (syncInputs) {
         if (keyInp) keyInp.value = cfg.apiKey || "";
-        if (customInp) customInp.value = cfg.customModel || "";
         if (tempInp) tempInp.value = String(cfg.temperature || 0.85);
         if (tempLbl) tempLbl.textContent = Number(cfg.temperature || 0.85).toFixed(2);
         if (histSel) histSel.value = String(cfg.historyWindow || 10);
@@ -5279,12 +5277,12 @@
         </div>
         <div style="display:flex; flex-direction:column; gap:11px;">
           <div class="lcars-panel" style="border-color:var(--lcars-teal);">
-            <div class="panel-header"><h3 class="panel-title">OPENROUTER LIVE AI GAME MASTER</h3><span class="panel-code">${isOpenRouterActive() ? "ONLINE" : "OFFLINE HOLO"}</span></div>
+            <div class="panel-header"><h3 class="panel-title">OPENROUTER LIVE AI GAME MASTER</h3><span class="panel-code">${isOpenRouterActive() ? "FREE LOCK • ON" : "FREE LOCK • OFF"}</span></div>
             <div class="panel-body">
               <p style="margin:0; font-size:12.5px; color:var(--text-muted);">
                 ${isOpenRouterActive()
-                  ? `Connected via <strong>${esc(getActiveOpenRouterModel())}</strong>. Every turn reacts dynamically with your crew, locations, alerts, clues, and 2d20 rolls — no manual Antigravity copying needed.`
-                  : `Optionally connect your own OpenRouter API key (defaults to the free <code>openrouter/free</code> $0 router) for dynamic LLM Game Mastering directly on your iPhone.`}
+                  ? `Connected via <strong>${esc(getActiveOpenRouterModel())}</strong> (free-tier locked, $0 only). Every turn reacts dynamically with your crew, locations, alerts, clues, and 2d20 rolls — no manual Antigravity copying needed.`
+                  : `Optionally connect your own OpenRouter API key — strictly <strong>free-tier locked ($0 only)</strong> to <code>openrouter/free</code> and <code>*:free</code> models for dynamic LLM Game Mastering directly on your iPhone.`}
               </p>
               <div class="btn-row">
                 <button type="button" class="lcars-btn ${isOpenRouterActive() ? "teal" : "gold"} sm" id="cx-open-or">${isOpenRouterActive() ? "MANAGE OPENROUTER AI" : "CONFIGURE OPENROUTER AI"}</button>
@@ -5534,16 +5532,10 @@
       };
       document.getElementById("sel-or-model").onchange = () => {
         const sel = document.getElementById("sel-or-model");
-        const customWrap = document.getElementById("or-custom-model-wrap");
         const badge = document.getElementById("or-active-model-badge");
-        App.openRouter.model = sel.value || "openrouter/free";
-        if (customWrap) customWrap.classList.toggle("hidden", sel.value !== "custom");
-        if (badge) badge.textContent = `MODEL: ${getActiveOpenRouterModel()}`;
-      };
-      document.getElementById("inp-or-custom-model").oninput = e => {
-        App.openRouter.customModel = e.target.value.trim();
-        const badge = document.getElementById("or-active-model-badge");
-        if (badge) badge.textContent = `MODEL: ${getActiveOpenRouterModel()}`;
+        App.openRouter.model = enforceFreeOpenRouterModel(sel.value);
+        sel.value = App.openRouter.model;
+        if (badge) badge.textContent = `MODEL: ${getActiveOpenRouterModel()} (FREE LOCK)`;
       };
       document.getElementById("inp-or-temp").oninput = e => {
         const v = Number(e.target.value) || 0.85;

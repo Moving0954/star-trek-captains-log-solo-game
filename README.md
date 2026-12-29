@@ -25,7 +25,7 @@ Launch the **Captain's Log** icon from your Home Screen:
 
 Tap the **`AI GM`** pill in the top bar (or **`LIVE AI`** on the Bridge) to connect your own **OpenRouter API key** so every turn is narrated dynamically by an LLM — no manual copying back to chat required:
 
-- Defaults to OpenRouter's free **$0** router (`openrouter/free`), plus quick presets and a **Refresh Live Free Models** button (or any custom model ID).
+- **Strictly locked to free-tier ($0) models:** all requests are restricted to `openrouter/free` and `*:free` endpoints only (paid/non-`:free` models are blocked before any network call is sent), with quick presets and a **Refresh Live Free Models** button.
 - Automatically honors your deterministic **2d20 dice rolls** and updates **crew locations, player location, alert status, clues, advantages, complications, combat, and scene/act progression** via `[STATE_UPDATE]` blocks.
 - Includes **1-tap Regenerate**, **Cancel**, **429 retry**, and automatic seamless fallback to the built-in **Offline Holo-GM** if you're offline or rate-limited.
 - **Strict key privacy:** your API key stays solely in this device's local browser storage (`sta_captains_log_openrouter_cfg_v1`) and is **never** included in character saves, exports, clipboard snapshots, or GitHub.
