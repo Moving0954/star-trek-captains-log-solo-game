@@ -1,4 +1,4 @@
-const CACHE_NAME = "sta-captains-log-v5";
+const CACHE_NAME = "sta-captains-log-v6";
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",

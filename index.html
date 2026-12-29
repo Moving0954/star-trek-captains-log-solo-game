@@ -3492,7 +3492,8 @@
       const pout = Number(u.completion_tokens) || 0;
       if (!pin && !pout) return "";
       const cached = Number(u.cached_tokens) || 0;
-      return `${fmt(pin)} in / ${fmt(pout)} out${cached > 0 ? ` · ${fmt(cached)} cached` : ""}`;
+      const think = Number(u.reasoning_tokens) || 0;
+      return `${fmt(pin)} in / ${fmt(pout)} out${cached > 0 ? ` · ${fmt(cached)} cached` : ""}${think > 0 ? ` · ${fmt(think)} think` : ""}`;
     }
 
     function readLiveModelsCache() {
@@ -3515,7 +3516,7 @@
       } catch (_) {}
     }
 
-    async function callOpenRouterChat(messages, signal, overrideModel = null, maxTokens = 750) {
+    async function callOpenRouterChat(messages, signal, overrideModel = null, maxTokens = 1600) {
       const apiKey = String(App.openRouter?.apiKey || "").trim();
       if (!apiKey) throw new Error("No OpenRouter API key configured.");
       const requestedModel = (overrideModel !== null && overrideModel !== undefined)
@@ -3523,9 +3524,30 @@
         : getActiveOpenRouterModel();
       const temp = Math.min(1.1, Math.max(0.4, Number(App.openRouter?.temperature) || 0.85));
 
-      const doFetch = async (modelId) => {
+      const hasVisibleReplyText = (txt) => Boolean(
+        String(txt || "")
+          .replace(/<think>[\s\S]*?<\/think>/gi, "")
+          .replace(/<think>[\s\S]*$/gi, "")
+          .trim()
+      );
+
+      const isLengthEmpty = (d) => {
+        const ch = d?.choices?.[0];
+        return !hasVisibleReplyText(ch?.message?.content) && ch?.finish_reason === "length";
+      };
+
+      const doFetch = async (modelId, tokenLimit, includeReasoning) => {
         if (!isFreeOpenRouterModel(modelId)) {
           throw new Error(`Blocked non-free OpenRouter model "${modelId}". Requests are locked strictly to free-tier models (openrouter/free or *:free).`);
+        }
+        const payload = {
+          model: modelId,
+          messages,
+          temperature: temp,
+          max_tokens: tokenLimit
+        };
+        if (includeReasoning) {
+          payload.reasoning = { effort: "minimal", exclude: true };
         }
         return fetch("https://openrouter.ai/api/v1/chat/completions", {
           method: "POST",
@@ -3537,58 +3559,83 @@
             "X-Title": "Star Trek Adventures Captain's Log",
             "X-OpenRouter-App-Visibility": "hidden"
           },
-          body: JSON.stringify({
-            model: modelId,
-            messages,
-            temperature: temp,
-            max_tokens: maxTokens
-          })
+          body: JSON.stringify(payload)
         });
       };
 
-      let modelAttempted = requestedModel;
-      let res = await doFetch(modelAttempted);
-
-      if ([429, 502, 503].includes(res.status)) {
-        if (modelAttempted !== "openrouter/free") {
-          modelAttempted = "openrouter/free";
-          res = await doFetch(modelAttempted);
-        } else {
-          await new Promise(r => setTimeout(r, 1200));
-          res = await doFetch(modelAttempted);
-        }
-      }
-
-      if (!res.ok) {
-        let errDetail = `HTTP ${res.status}`;
+      const readHttpError = async (resp) => {
+        let errDetail = `HTTP ${resp.status}`;
         try {
-          const errJson = await res.json();
-          if (errJson?.error?.message) errDetail = `HTTP ${res.status}: ${errJson.error.message}`;
+          const errJson = await resp.json();
+          if (errJson?.error?.message) errDetail = `HTTP ${resp.status}: ${errJson.error.message}`;
         } catch (_) {}
-        const err = new Error(errDetail);
-        err.status = res.status;
-        throw err;
+        return errDetail;
+      };
+
+      const executeAttempt = async (modelId, tokenLimit, includeReasoning) => {
+        let modelAttempted = modelId;
+        let usedReasoning = includeReasoning;
+        let res = await doFetch(modelAttempted, tokenLimit, usedReasoning);
+
+        if ([429, 502, 503].includes(res.status)) {
+          if (modelAttempted !== "openrouter/free") {
+            modelAttempted = "openrouter/free";
+            res = await doFetch(modelAttempted, tokenLimit, usedReasoning);
+          } else {
+            await new Promise(r => setTimeout(r, 1200));
+            res = await doFetch(modelAttempted, tokenLimit, usedReasoning);
+          }
+        }
+
+        if (res.status === 400 && usedReasoning) {
+          await readHttpError(res);
+          usedReasoning = false;
+          res = await doFetch(modelAttempted, Math.max(tokenLimit, 2000), false);
+        }
+
+        if (!res.ok) {
+          const errDetail = await readHttpError(res);
+          const err = new Error(errDetail);
+          err.status = res.status;
+          throw err;
+        }
+
+        const data = await res.json();
+        return { data, modelAttempted, modelUsed: data?.model || modelAttempted, usedReasoning };
+      };
+
+      let attempt = await executeAttempt(requestedModel, maxTokens, true);
+
+      // Layer 3: recover automatically if a reasoning-heavy model exhausts max_tokens before emitting text
+      if (isLengthEmpty(attempt.data) && maxTokens < 3200) {
+        attempt = await executeAttempt(attempt.modelAttempted, 3200, attempt.usedReasoning);
+      }
+      if (isLengthEmpty(attempt.data) && attempt.modelAttempted !== "openrouter/free") {
+        attempt = await executeAttempt("openrouter/free", 2400, true);
       }
 
-      const data = await res.json();
+      const data = attempt.data;
       const choice = data?.choices?.[0];
       const content = choice?.message?.content;
-      if (!content) {
+      const thinkTok = Number(data?.usage?.completion_tokens_details?.reasoning_tokens ?? data?.usage?.reasoning_tokens ?? 0) || 0;
+      if (!hasVisibleReplyText(content)) {
         if (choice?.finish_reason === "length") {
-          throw new Error("OpenRouter hit token limit before replying (reasoning model). Try again or pick another free model.");
+          throw new Error(`OpenRouter hit token limit before replying (${thinkTok ? `reasoning model used ${thinkTok} thinking tokens` : "reasoning model"}). Try again or pick a non-reasoning free model.`);
         }
         throw new Error("OpenRouter returned an empty response.");
       }
+
       const rawUsage = data?.usage;
       const usage = rawUsage && typeof rawUsage === "object"
         ? {
             prompt_tokens: Number(rawUsage.prompt_tokens) || 0,
             completion_tokens: Number(rawUsage.completion_tokens) || 0,
             total_tokens: Number(rawUsage.total_tokens) || ((Number(rawUsage.prompt_tokens) || 0) + (Number(rawUsage.completion_tokens) || 0)),
-            cached_tokens: Number(rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.cached_tokens ?? 0) || 0
+            cached_tokens: Number(rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.cached_tokens ?? 0) || 0,
+            reasoning_tokens: Number(rawUsage.completion_tokens_details?.reasoning_tokens ?? rawUsage.reasoning_tokens ?? 0) || 0
           }
         : null;
-      const usedModel = data?.model || modelAttempted;
+      const usedModel = attempt.modelUsed;
       App.openRouter.lastUsedModel = usedModel;
       App.lastAiUsage = usage;
       saveOpenRouterConfig();
@@ -3612,7 +3659,13 @@
           return isText;
         });
         models.sort((a, b) => String(a.id).localeCompare(String(b.id)));
-        App.liveFreeModels = models.map(m => ({ id: String(m.id).trim(), label: `${m.name || m.id} (Free)` }));
+        App.liveFreeModels = models.map(m => {
+          const isReasoning = Boolean(m?.reasoning || (Array.isArray(m?.supported_parameters) && m.supported_parameters.includes("reasoning")));
+          return {
+            id: String(m.id).trim(),
+            label: `${m.name || m.id} (${isReasoning ? "Free • Reasoning" : "Free"})`
+          };
+        });
         writeLiveModelsCache(App.liveFreeModels);
         renderOpenRouterModal(false);
         if (statusEl) {
@@ -3666,7 +3719,7 @@
         const { content, usedModel, usage } = await callOpenRouterChat([
           { role: "system", content: "Reply with one concise Starfleet computer acknowledgement (under 15 words)." },
           { role: "user", content: "Subspace relay test. Confirm link." }
-        ], undefined, getActiveOpenRouterModel(), 160);
+        ], undefined, getActiveOpenRouterModel(), 400);
         const ms = Date.now() - t0;
         const usageStr = formatUsageShort(usage);
         if (statusEl) {
@@ -3840,7 +3893,7 @@
 
       try {
         const messages = buildOpenRouterMessages({ playerText, isRollInterpret, isContinueBeat, isNewEpisode, precomputed });
-        const maxTokens = isNewEpisode ? 900 : 750;
+        const maxTokens = isNewEpisode ? 1800 : 1600;
         const { content, usedModel, usage } = await callOpenRouterChat(messages, abortCtrl.signal, null, maxTokens);
         clearTimeout(timeoutId);
         removePending();
