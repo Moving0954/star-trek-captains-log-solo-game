@@ -820,12 +820,13 @@
           <div>
             <label class="field-label" for="sel-or-history">CONVERSATION MEMORY</label>
             <select id="sel-or-history">
-              <option value="6">Last 6 turns (Fastest / Lean)</option>
-              <option value="10" selected>Last 10 turns (Balanced)</option>
-              <option value="16">Last 16 turns (Deep Continuity)</option>
+              <option value="6">Lean (2 recent + 4 digest — Lowest Tokens)</option>
+              <option value="10" selected>Balanced (4 recent + 6 digest — Recommended)</option>
+              <option value="16">Deep (6 recent + 10 digest — Extended Memory)</option>
             </select>
           </div>
         </div>
+        <div id="or-usage-readout" class="hidden" style="padding:7px 10px; background:rgba(76,201,176,0.08); border-left:3px solid var(--lcars-teal); border-radius:4px; font-family:var(--font-mono); font-size:11px; color:var(--lcars-teal);"></div>
         <div id="or-test-result" class="hidden" style="padding:8px 10px; background:var(--bg-input); border-left:3px solid var(--lcars-teal); border-radius:4px; font-family:var(--font-mono); font-size:11.5px;"></div>
         <div class="btn-row" style="justify-content:space-between; padding-top:6px; border-top:1px solid var(--line-subtle);">
           <button type="button" class="lcars-btn secondary sm" id="btn-or-test">TEST CONNECTION</button>
@@ -2684,6 +2685,16 @@
       return partial ? partial.id : null;
     }
 
+    function trimForHistory(text, maxChars = 850) {
+      const cleaned = String(text || "")
+        .replace(/^\*\*Act \d+ \/\/ Beat \d+[^\n]*\n+/, "")
+        .trim();
+      if (cleaned.length <= maxChars) return cleaned;
+      const slice = cleaned.slice(0, maxChars);
+      const cut = Math.max(slice.lastIndexOf("\n\n"), slice.lastIndexOf(". "), slice.lastIndexOf("! "), slice.lastIndexOf("? "));
+      return (cut > Math.floor(maxChars * 0.55) ? slice.slice(0, cut + 1) : slice).trim();
+    }
+
     function buildOpenRouterMessages({ playerText = "", isRollInterpret = false, isContinueBeat = false, isNewEpisode = false, precomputed = null }) {
       const st = App.state, ch = st.character, sh = st.ship, m = st.mission, exp = st.experience;
       ensureLivingStoryState(st);
@@ -2693,92 +2704,134 @@
       const myLoc = story.location;
       const myLocInfo = getLocationInfo(myLoc);
 
-      const crewMap = (st.crew || []).map(c => {
-        const here = c.location === myLoc ? "WITH YOU (same room)" : `OTHER DECK (${c.location})`;
-        return `- ${c.rank} ${c.name} (${c.roleLabel || c.roleKey}) [${c.personality || "Professional"}] — Location: ${c.location} [${here}] — Status: ${c.status || "On duty"}`;
-      }).join("\n");
-
-      const actsSummary = [1, 2, 3].map(a => {
-        const ao = m.acts[String(a)] || { scenes: [] };
-        const done = (ao.scenes || []).filter(Boolean).length;
-        const comps = (ao.complications || []).filter(cp => !cp.resolved).map(cp => cp.label).join(", ");
-        return `Act ${a}: ${done}/5 scenes complete${a === m.current_act ? " (ACTIVE)" : ""}${comps ? ` | Open complications: ${comps}` : ""}`;
-      }).join("\n");
-
-      const validLocations = SHIP_LOCATIONS.map(l => l.id).join(" | ");
+      // 1. STATIC, BYTE-IDENTICAL SYSTEM PROMPT ACROSS AN EPISODE (enables provider prefix caching!)
       const systemPrompt = [
-        `You are the live Star Trek Adventures: Captain's Log solo RPG Game Master (narrative director & crew ensemble voice).`,
-        `Write vivid, authentic Star Trek storytelling in 2–4 crisp paragraphs. Keep pacing dynamic and reactive: NPCs act with agency, occasionally cut away briefly to show crewmates on other decks, honor the player's non-Captain rank/role if they are not commanding, and NEVER speak, decide, or act on behalf of the player character.`,
-        ``,
-        `### SERIES & ERA`,
-        `- Era: ${exp.era_id} | Polity: ${exp.polity_id} | Tone: ${exp.tone_primary}`,
-        `- Active Directives: ${(exp.custom_directives || []).join("; ") || "Starfleet Prime Directive & Exploration"}`,
-        exp.custom_notes ? `- Custom GM Notes: ${exp.custom_notes}` : "",
-        ``,
-        `### PLAYER CHARACTER`,
-        `- ${ch.rank} ${ch.name} (${ch.pronouns || "they/them"}) — ${ch.species}, ${ch.assignment}`,
-        `- Role dynamic: ${role.isCommanding ? "Commanding Officer" : `Subordinate / Specialist officer (crew address player as "${role.salutation}")`}`,
-        `- Attributes: ${ATTRIBUTES.map(a => `${a} ${ch.attributes[a]}`).join(", ")}`,
-        `- Disciplines: ${DISCIPLINES.map(d => `${d} ${ch.disciplines[d]}`).join(", ")}`,
-        `- Focuses: ${(ch.focuses || []).join(", ") || "None"} | Hits: ${ch.hits}/${ch.max_hits}`,
-        `- Values: ${(ch.values || []).map(v => `${v.text}${v.challenged ? " (challenged)" : ""}`).join(" | ")}`,
-        ``,
-        `### STARSHIP`,
-        `- ${sh.name} (${sh.registry}) — ${sh.class_name}, Scale ${sh.scale}, Hull Hits ${sh.hits}/${sh.max_hits}`,
-        `- Damaged Systems: ${(sh.damaged_systems || []).join(", ") || "None"} | Quirk: ${sh.idiosyncrasy || "Standard"}`,
-        ``,
-        `### EPISODE & WORLD STATE`,
-        `- Episode: "${m.episode_title}" (${m.mission_type}) | Stardate ${m.stardate}`,
-        `- Objective: ${m.mission_prompt} | Incident/Theme: ${m.incident} / ${m.theme}`,
-        `- ${actsSummary.replace(/\n/g, " || ")}`,
-        `- Alert: ${exp.alert_condition.toUpperCase()} | Momentum: ${st.resources.momentum ? 1 : 0} | Threat: ${st.resources.threat ? 1 : 0} | Tension: ${story.tension}/5 | Beat: ${story.beat}`,
-        `- Active Advantages: ${(m.active_advantages || []).join(" | ") || "None"}`,
-        `- Active Complications: ${(m.active_complications || []).join(" | ") || "None"}`,
-        `- Discovered Clues: ${(story.clues || []).join(" | ") || "None yet"}`,
-        st.conflict?.active ? `- ACTIVE COMBAT: ${st.conflict.kind} vs ${st.conflict.enemy_name} (${st.conflict.enemy_hits}/${st.conflict.enemy_max_hits} enemy hits)` : `- Combat: Standby`,
-        `- Storyline Seed (Sector ${plot.sector}, Stage ${plot.stage}/5): Focal=${plot.focal_source} | Signal=${plot.signal_detail} | Stakes=${plot.stake_summary} | Counterpart=${plot.counterpart_name} (${plot.counterpart_vessel}, Trust ${plot.counterpart_trust}) | Hidden Truth (reveal organically, don't dump early): ${plot.secret_truth} | Core Dilemma: ${plot.dilemma_core}`,
-        ``,
-        `### SPATIAL LOCATION & CREW RADAR`,
-        `- Player Location: ${myLoc} (${myLocInfo.deck})`,
-        `- Valid Locations: ${validLocations}`,
-        crewMap,
-        `Respect who is WITH YOU (in-room dialogue) vs on OTHER DECKS (combadge/viewscreen link or brief cutaway POV).`,
-        ``,
-        `### MANDATORY STATE UPDATE FOOTER`,
-        `End EVERY response with a valid JSON block wrapped exactly in [STATE_UPDATE]...[/STATE_UPDATE] containing only fields that changed plus 3 tailored next-action suggestions:`,
-        `[STATE_UPDATE]{"player_location":null,"crew_moves":[{"name":"Crew Name","location":"Main Bridge","status":"brief action"}],"alert_condition":null,"momentum":null,"threat":null,"tension":null,"add_clue":null,"add_advantage":null,"add_complication":null,"advance_scene":false,"set_act":null,"start_combat":null,"end_combat":false,"ship_hit":0,"player_hit":0,"counterpart_trust_delta":0,"log_entry":null,"suggestions":["Action 1","Action 2","Action 3"]}[/STATE_UPDATE]`,
-        `Rules: omit or set null for unchanged fields. "suggestions" must be 3 vivid, specific in-character options referencing current crew/dilemma. "start_combat" if triggered: {"kind":"ship","enemy_name":"Vessel","enemy_scale":4}.`
-      ].filter(Boolean).join("\n");
+        `You are the live Star Trek Adventures: Captain's Log solo RPG GM. Write 2–3 vivid, authentic Star Trek paragraphs: crew act with agency, occasional brief off-deck cutaways, respect the player's rank/role if non-commanding, and NEVER speak, decide, or act for the player character.`,
+        `ERA/TONE: ${exp.era_id}/${exp.polity_id} | ${exp.tone_primary} | Directives: ${(exp.custom_directives || []).join("; ") || "Prime Directive & Exploration"}${exp.custom_notes ? ` | Notes: ${exp.custom_notes}` : ""}`,
+        `PC: ${ch.rank} ${ch.name} (${ch.pronouns || "they/them"}, ${ch.species}, ${ch.assignment}; ${role.isCommanding ? "CO" : `address as "${role.salutation}"`})`,
+        `PC STATS: ${ATTRIBUTES.map(a => `${a.slice(0, 3)} ${ch.attributes[a]}`).join("/")} | ${DISCIPLINES.map(d => `${d.slice(0, 3)} ${ch.disciplines[d]}`).join("/")} | Focuses: ${(ch.focuses || []).join(", ") || "None"}`,
+        `VALUES: ${(ch.values || []).map(v => v.text).join(" | ") || "None"}`,
+        `SHIP: ${sh.name} (${sh.registry}, ${sh.class_name}, Scale ${sh.scale}) | Quirk: ${sh.idiosyncrasy || "Standard"}`,
+        `EPISODE: "${m.episode_title}" (${m.mission_type}, SD ${m.stardate}) — ${m.mission_prompt} [${m.incident}/${m.theme}]`,
+        `PLOT: Sector ${plot.sector} | Focal: ${plot.focal_source} | Signal: ${plot.signal_detail} | Stakes: ${plot.stake_summary} | Counterpart: ${plot.counterpart_name} (${plot.counterpart_vessel}) | Secret (reveal organically, don't dump early): ${plot.secret_truth} | Dilemma: ${plot.dilemma_core}`,
+        `CREW PROFILES: ${(st.crew || []).map(c => `${c.rank} ${c.name} (${c.role || c.roleLabel || c.roleKey}; ${c.trait || c.personality || "steady"})`).join(" | ")}`,
+        `VALID LOCATIONS: ${SHIP_LOCATIONS.map(l => l.id).join(" | ")}`,
+        `FOOTER: End EVERY reply with [STATE_UPDATE]{JSON}[/STATE_UPDATE]. Always include "suggestions":[3 specific next actions]. Omit unchanged or null keys. Optional changed keys only: player_location, crew_moves:[{name,location,status}], alert_condition("green"|"yellow"|"red"), momentum(bool), threat(bool), tension(1-5), add_clue, add_advantage, add_complication, advance_scene(bool), set_act(1-3), start_combat:{kind,enemy_name,enemy_scale}, end_combat(bool), ship_hit(int), player_hit(int), counterpart_trust_delta(int), log_entry.`
+      ].join("\n");
 
+      // 2. TIERED CONVERSATION MEMORY + DUPLICATE TRAILING TURN DEDUP
       const histWin = [6, 10, 16].includes(Number(App.openRouter?.historyWindow)) ? Number(App.openRouter.historyWindow) : 10;
-      const historyMsgs = (st.comms || [])
-        .filter(msg => !msg.is_pending && msg.content && !isNewEpisode)
-        .slice(-histWin)
-        .map(msg => ({
+      const tiers = histWin === 6
+        ? { verbatimMsgs: 2, digestBeats: 4 }
+        : histWin === 16
+          ? { verbatimMsgs: 6, digestBeats: 10 }
+          : { verbatimMsgs: 4, digestBeats: 6 };
+
+      const historyMsgs = [];
+      let olderDigest = "";
+      if (!isNewEpisode) {
+        const eligible = (st.comms || []).filter(msg => !msg.is_pending && msg.content);
+        const trimmedPlayer = String(playerText || "").trim();
+        const withoutDup = (
+          !isContinueBeat &&
+          !isRollInterpret &&
+          trimmedPlayer &&
+          eligible.length &&
+          eligible[eligible.length - 1].sender === "player" &&
+          String(eligible[eligible.length - 1].content).trim() === trimmedPlayer
+        ) ? eligible.slice(0, -1) : eligible;
+
+        const rawRecent = withoutDup.slice(-tiers.verbatimMsgs).map(msg => ({
           role: msg.sender === "player" ? "user" : "assistant",
-          content: String(msg.content).slice(0, 1400)
+          content: msg.sender === "player"
+            ? String(msg.content).trim().slice(0, 400)
+            : trimForHistory(msg.content, 850)
         }));
 
-      let turnPrompt = "";
+        // Normalize consecutive same-role messages so strict chat templates never choke
+        for (const rm of rawRecent) {
+          if (!rm.content) continue;
+          const prev = historyMsgs[historyMsgs.length - 1];
+          if (prev && prev.role === rm.role) {
+            prev.content += `\n---\n${rm.content}`;
+          } else {
+            historyMsgs.push(rm);
+          }
+        }
+
+        const histArr = Array.isArray(st.story.history) ? st.story.history : [];
+        const skipTailBeats = Math.floor(tiers.verbatimMsgs / 2);
+        const digestEnd = Math.max(0, histArr.length - skipTailBeats);
+        const digestStart = Math.max(0, digestEnd - tiers.digestBeats);
+        if (digestEnd > digestStart) {
+          olderDigest = histArr.slice(digestStart, digestEnd)
+            .map(h => `B${h.beat}[${h.loc}]: ${String(h.player || "").slice(0, 68)}`)
+            .join(" ; ");
+        }
+      }
+
+      // 3. COMPACT DYNAMIC [LIVE STATE] HEADER PREPENDED TO CURRENT TURN
+      const actDone = (m.acts?.[String(m.current_act)]?.scenes || []).filter(Boolean).length;
+      const openComps = (m.acts?.[String(m.current_act)]?.complications || []).filter(cp => !cp.resolved).map(cp => cp.label);
+      const challengedVals = (ch.values || []).filter(v => v.challenged).map(v => v.text.slice(0, 40));
+      const stripLocSuffix = (s) => String(s || "On duty").replace(/\s*\([^)]*\)\s*$/, "").trim();
+      const hereCrew = (st.crew || []).filter(c => c.location === myLoc).map(c => `${c.rank} ${c.name} (${stripLocSuffix(c.status)})`).join("; ");
+      const awayCrew = (st.crew || []).filter(c => c.location !== myLoc).map(c => `${c.rank} ${c.name} @ ${c.location}`).join("; ");
+      const uniqueAdv = [...new Set((m.active_advantages || []).map(a => String(a).split(":")[0].trim().slice(0, 70)).filter(Boolean))].slice(-4);
+      const uniqueComp = [...new Set([...(m.active_complications || []).map(cp => String(cp).split(":")[0].trim().slice(0, 70)), ...openComps].filter(Boolean))].slice(-4);
+      const uniqueClues = [...new Set((story.clues || []).map(cl => String(cl).trim().slice(0, 95)).filter(Boolean))].slice(-4);
+
+      const statusBits = [
+        `Act ${m.current_act} (${actDone}/5)`,
+        `Stage ${plot.stage}/5`,
+        `Beat ${story.beat}`,
+        `Alert:${exp.alert_condition.toUpperCase()}`,
+        `Mom:${st.resources.momentum ? 1 : 0} Thr:${st.resources.threat ? 1 : 0}`,
+        `Ten:${story.tension}/5`,
+        `Trust:${plot.counterpart_trust}`,
+        `Hits:PC ${ch.hits}/${ch.max_hits} Hull ${sh.hits}/${sh.max_hits}`
+      ];
+      if ((sh.damaged_systems || []).length) statusBits.push(`Dmg:${sh.damaged_systems.join(",")}`);
+      if (st.conflict?.active) statusBits.push(`COMBAT:${st.conflict.kind} vs ${st.conflict.enemy_name} (${st.conflict.enemy_hits}/${st.conflict.enemy_max_hits})`);
+      if (challengedVals.length) statusBits.push(`Challenged:${challengedVals.join(" | ")}`);
+
+      const liveLines = [
+        `[LIVE STATE] ${statusBits.join(" | ")}`,
+        `LOC: ${myLoc} (${myLocInfo.deck}) | WITH YOU: ${hereCrew || "None"} | OTHER DECKS: ${awayCrew || "None"}`
+      ];
+      if (uniqueAdv.length) liveLines.push(`ADV: ${uniqueAdv.join("; ")}`);
+      if (uniqueComp.length) liveLines.push(`COMP: ${uniqueComp.join("; ")}`);
+      if (uniqueClues.length) liveLines.push(`CLUES: ${uniqueClues.join(" | ")}`);
+      if (olderDigest) liveLines.push(`PRIOR BEATS: ${olderDigest}`);
+
+      let turnBody = "";
       if (isNewEpisode) {
-        turnPrompt = `Launch a brand-new episode cold open for "${m.episode_title}" (${m.mission_type}) in Sector ${plot.sector}. Objective: ${m.mission_prompt}. Establish sensory atmosphere in ${myLoc}, have on-duty crew react in character, introduce the initial anomaly (${plot.signal_detail}) and a brief off-deck cutaway POV, and end with an urgent hook and [STATE_UPDATE] containing 3 tailored suggestions.`;
+        turnBody = `Launch a brand-new episode cold open for "${m.episode_title}" in Sector ${plot.sector}. Establish ${myLoc}, crew reactions, the initial anomaly, and a brief off-deck cutaway POV. End with an urgent hook and [STATE_UPDATE].`;
       } else if (isRollInterpret) {
         const lr = precomputed?.rollRec || st.roll_log?.[0];
-        turnPrompt = lr
-          ? `Dramatically narrate the consequence of this 2d20 Task Roll: "${lr.description}" (${lr.formula}${lr.focus ? " + " + lr.focus : ""}, TN ${lr.tn}) -> [${lr.raw_dice.join(", ")}] = ${lr.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${lr.total_successes}/${lr.difficulty} successes)${lr.momentum_gained ? ", gained +1 Momentum" : ""}${lr.threat_rolled ? ", rolled Threat (20)" : ""}. Advance the scene and include [STATE_UPDATE].`
-          : `Interpret the latest ship/scene development dynamically and include [STATE_UPDATE].`;
+        turnBody = lr
+          ? `Narrate the consequence of 2d20 Task Roll "${lr.description}" (${lr.formula}${lr.focus ? " + " + lr.focus : ""}, TN ${lr.tn}) -> [${lr.raw_dice.join(", ")}] = ${lr.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${lr.total_successes}/${lr.difficulty})${lr.momentum_gained ? ", +1 Momentum" : ""}${lr.threat_rolled ? ", Threat (20)" : ""}. Advance the scene and include [STATE_UPDATE].`
+          : `Interpret the latest development dynamically and include [STATE_UPDATE].`;
       } else if (isContinueBeat) {
-        turnPrompt = `Continue the scene forward while the player observes from ${myLoc}. Have crewmates and the counterpart vessel (${plot.counterpart_vessel}) take concrete autonomous actions, escalate or complicate the situation organically, and give the player an immediate moment to react to. Include [STATE_UPDATE].`;
+        turnBody = `Continue the scene forward while the player observes from ${myLoc}. Have crewmates and ${plot.counterpart_vessel} act autonomously, complicate the situation, and end with an immediate moment for the player + [STATE_UPDATE].`;
       } else {
         const notes = [];
         if (precomputed?.moveRes?.notes?.length) notes.push(`Movement already applied: ${precomputed.moveRes.notes.join(" | ")}`);
         if (precomputed?.rollRec) {
           const r = precomputed.rollRec;
-          notes.push(`Deterministic 2d20 roll ALREADY executed by game engine (honor this EXACT result!): ${r.formula}${r.focus ? " + " + r.focus : ""}, TN ${r.tn} -> [${r.raw_dice.join(", ")}] = ${r.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${r.total_successes}/${r.difficulty} successes)${r.momentum_gained ? ", +1 Momentum gained" : ""}${r.threat_rolled ? ", Threat (20) rolled!" : ""}`);
+          notes.push(`Deterministic 2d20 roll ALREADY executed (honor EXACT result): ${r.formula}${r.focus ? " + " + r.focus : ""}, TN ${r.tn} -> [${r.raw_dice.join(", ")}] = ${r.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${r.total_successes}/${r.difficulty})${r.momentum_gained ? ", +1 Momentum" : ""}${r.threat_rolled ? ", Threat (20)" : ""}`);
         }
-        turnPrompt = `Player (${ch.rank} ${ch.name} in ${myLoc}) says/does:\n"${playerText}"\n${notes.length ? "\n" + notes.join("\n") + "\n" : ""}\nReact vividly to what the player just said/did, keep crew spatial locations accurate, move NPCs/plot forward organically, and end with [STATE_UPDATE]{...}[/STATE_UPDATE].`;
+        turnBody = `PLAYER (${ch.rank} ${ch.name} in ${myLoc}): "${playerText}"${notes.length ? "\n" + notes.join("\n") : ""}\nReact vividly, keep crew locations accurate, move NPCs/plot forward, and end with [STATE_UPDATE].`;
       }
 
+      // Guarantee final turn never follows a user message
+      let priorUserPrefix = "";
+      if (historyMsgs.length && historyMsgs[historyMsgs.length - 1].role === "user") {
+        const danglingUser = historyMsgs.pop();
+        priorUserPrefix = `EARLIER UNANSWERED INPUT: ${danglingUser.content}\n`;
+      }
+
+      const turnPrompt = `${liveLines.join("\n")}\n${priorUserPrefix}${turnBody}`;
       return [
         { role: "system", content: systemPrompt },
         ...historyMsgs,
@@ -2991,7 +3044,40 @@
       return [];
     }
 
-    async function callOpenRouterChat(messages, signal, overrideModel = null, maxTokens = 950) {
+    const OR_MODELS_CACHE_KEY = "sta_or_free_models_cache_v1";
+    const OR_MODELS_CACHE_TTL_MS = 15 * 60 * 1000;
+
+    function formatUsageShort(u) {
+      if (!u || typeof u !== "object") return "";
+      const fmt = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
+      const pin = Number(u.prompt_tokens) || 0;
+      const pout = Number(u.completion_tokens) || 0;
+      if (!pin && !pout) return "";
+      const cached = Number(u.cached_tokens) || 0;
+      return `${fmt(pin)} in / ${fmt(pout)} out${cached > 0 ? ` · ${fmt(cached)} cached` : ""}`;
+    }
+
+    function readLiveModelsCache() {
+      try {
+        if (typeof sessionStorage === "undefined") return null;
+        const raw = sessionStorage.getItem(OR_MODELS_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.models) || (Date.now() - Number(parsed.ts || 0)) > OR_MODELS_CACHE_TTL_MS) return null;
+        return parsed.models.filter(m => m && isFreeOpenRouterModel(m.id));
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function writeLiveModelsCache(models) {
+      try {
+        if (typeof sessionStorage === "undefined") return;
+        sessionStorage.setItem(OR_MODELS_CACHE_KEY, JSON.stringify({ ts: Date.now(), models }));
+      } catch (_) {}
+    }
+
+    async function callOpenRouterChat(messages, signal, overrideModel = null, maxTokens = 750) {
       const apiKey = String(App.openRouter?.apiKey || "").trim();
       if (!apiKey) throw new Error("No OpenRouter API key configured.");
       const requestedModel = (overrideModel !== null && overrideModel !== undefined)
@@ -3047,12 +3133,28 @@
       }
 
       const data = await res.json();
-      const content = data?.choices?.[0]?.message?.content;
-      if (!content) throw new Error("OpenRouter returned an empty response.");
+      const choice = data?.choices?.[0];
+      const content = choice?.message?.content;
+      if (!content) {
+        if (choice?.finish_reason === "length") {
+          throw new Error("OpenRouter hit token limit before replying (reasoning model). Try again or pick another free model.");
+        }
+        throw new Error("OpenRouter returned an empty response.");
+      }
+      const rawUsage = data?.usage;
+      const usage = rawUsage && typeof rawUsage === "object"
+        ? {
+            prompt_tokens: Number(rawUsage.prompt_tokens) || 0,
+            completion_tokens: Number(rawUsage.completion_tokens) || 0,
+            total_tokens: Number(rawUsage.total_tokens) || ((Number(rawUsage.prompt_tokens) || 0) + (Number(rawUsage.completion_tokens) || 0)),
+            cached_tokens: Number(rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.cached_tokens ?? 0) || 0
+          }
+        : null;
       const usedModel = data?.model || modelAttempted;
       App.openRouter.lastUsedModel = usedModel;
+      App.lastAiUsage = usage;
       saveOpenRouterConfig();
-      return { content, usedModel };
+      return { content, usedModel, usage };
     }
 
     async function fetchOpenRouterFreeModels() {
@@ -3073,6 +3175,7 @@
         });
         models.sort((a, b) => String(a.id).localeCompare(String(b.id)));
         App.liveFreeModels = models.map(m => ({ id: String(m.id).trim(), label: `${m.name || m.id} (Free)` }));
+        writeLiveModelsCache(App.liveFreeModels);
         renderOpenRouterModal(false);
         if (statusEl) {
           statusEl.classList.remove("hidden");
@@ -3122,15 +3225,17 @@
       }
       const t0 = Date.now();
       try {
-        const { content, usedModel } = await callOpenRouterChat([
+        const { content, usedModel, usage } = await callOpenRouterChat([
           { role: "system", content: "Reply with one concise Starfleet computer acknowledgement (under 15 words)." },
           { role: "user", content: "Subspace relay test. Confirm link." }
-        ], undefined, getActiveOpenRouterModel(), 60);
+        ], undefined, getActiveOpenRouterModel(), 160);
         const ms = Date.now() - t0;
+        const usageStr = formatUsageShort(usage);
         if (statusEl) {
           statusEl.style.borderLeftColor = "var(--lcars-teal)";
-          statusEl.textContent = `CONNECTED (${ms}ms) • Model: ${usedModel} • "${content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().slice(0, 110)}"`;
+          statusEl.textContent = `CONNECTED (${ms}ms) • Model: ${usedModel}${usageStr ? ` • ${usageStr}` : ""} • "${content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim().slice(0, 110)}"`;
         }
+        renderOpenRouterModal(false);
         playTone("hail");
       } catch (err) {
         if (statusEl) {
@@ -3144,6 +3249,10 @@
     }
 
     function openOpenRouterModal() {
+      if (!App.liveFreeModels?.length) {
+        const cachedModels = readLiveModelsCache();
+        if (cachedModels?.length) App.liveFreeModels = cachedModels;
+      }
       renderOpenRouterModal(true);
       const modal = document.getElementById("openrouter-modal");
       if (modal) modal.classList.remove("hidden");
@@ -3165,6 +3274,7 @@
       const tempInp = document.getElementById("inp-or-temp");
       const tempLbl = document.getElementById("lbl-or-temp");
       const histSel = document.getElementById("sel-or-history");
+      const usageEl = document.getElementById("or-usage-readout");
 
       if (banner) {
         if (IS_EMBEDDED_IFRAME) {
@@ -3193,6 +3303,16 @@
         const curModel = enforceFreeOpenRouterModel(syncInputs ? cfg.model : sel.value);
         sel.innerHTML = combined.map(m => `<option value="${esc(m.id)}" ${m.id === curModel ? "selected" : ""}>${esc(m.label)}</option>`).join("");
         sel.value = combined.some(m => m.id === curModel) ? curModel : "openrouter/free";
+      }
+
+      if (usageEl) {
+        const uStr = formatUsageShort(App.lastAiUsage);
+        if (uStr) {
+          usageEl.classList.remove("hidden");
+          usageEl.textContent = `LAST TURN USAGE: ${uStr}${cfg.lastUsedModel ? ` • ${cfg.lastUsedModel}` : ""}`;
+        } else {
+          usageEl.classList.add("hidden");
+        }
       }
 
       if (syncInputs) {
@@ -3240,7 +3360,6 @@
           }
           st.comms.push(reply);
         }
-        App.lastCommsKey = "";
         saveState();
         renderAll();
         autoSnapshotToClipboard();
@@ -3274,7 +3393,6 @@
       const timeoutId = setTimeout(() => abortCtrl.abort(), 45000);
 
       st.comms.push(pendingMsg);
-      App.lastCommsKey = "";
       renderAll();
 
       const removePending = () => {
@@ -3284,7 +3402,8 @@
 
       try {
         const messages = buildOpenRouterMessages({ playerText, isRollInterpret, isContinueBeat, isNewEpisode, precomputed });
-        const { content, usedModel } = await callOpenRouterChat(messages, abortCtrl.signal);
+        const maxTokens = isNewEpisode ? 900 : 750;
+        const { content, usedModel, usage } = await callOpenRouterChat(messages, abortCtrl.signal, null, maxTokens);
         clearTimeout(timeoutId);
         removePending();
 
@@ -3318,13 +3437,13 @@
           state_changes: stateChanges,
           content: narrative,
           suggestions,
+          usage: usage || null,
           can_regen: true,
           regen_meta: { playerText, isRollInterpret, isContinueBeat, isNewEpisode }
         });
 
         App.aiBusy = false;
         App.aiAbortCtrl = null;
-        App.lastCommsKey = "";
         playTone("hail");
         saveState(true);
         renderAll();
@@ -3334,7 +3453,6 @@
         removePending();
         App.aiBusy = false;
         App.aiAbortCtrl = null;
-        App.lastCommsKey = "";
 
         if (err && err.name === "AbortError") {
           if (removedForRegen) st.comms.push(removedForRegen);
@@ -3409,8 +3527,18 @@
     const DELTA_SVG_EMPTY = `<svg width="13" height="15" viewBox="0 0 24 28"><path d="M12 2 L22 25 L12 19.5 L2 25 Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
     const deltaSVG = (filled) => (filled ? DELTA_SVG_FILLED : DELTA_SVG_EMPTY);
 
+    const msdSvgCache = new Map();
     function shipMSD(ship, compact = false) {
       const hull = ship?.hull_type || "heavy";
+      const clsName = ship?.class_name || "STARSHIP";
+      const scale = ship?.scale || 4;
+      const hits = ship?.hits || 0;
+      const maxHits = ship?.max_hits || 6;
+      const dmgKey = (ship?.damaged_systems || []).join(",");
+      const cacheKey = `${hull}|${compact ? 1 : 0}|${clsName}|${scale}|${hits}/${maxHits}|${dmgKey}`;
+      const cached = msdSvgCache.get(cacheKey);
+      if (cached) return cached;
+
       const dmg = new Set(ship?.damaged_systems || []);
       const sCol = dmg.has("Structure") ? "#ef4444" : "#66b2ff";
       const eCol = dmg.has("Engines") ? "#ef4444" : "#38bdf8";
@@ -3433,12 +3561,15 @@
       } else {
         shapes = `<path d="M112 76 L192 78 L192 102 L112 104 Z" fill="${fill}" stroke="${sCol}" stroke-width="2"/><path d="M136 76 L104 38 M136 104 L104 142" stroke="${sCol}" stroke-width="3.5"/><rect x="52" y="28" width="112" height="13" rx="6" fill="${eCol}"/><rect x="52" y="139" width="112" height="13" rx="6" fill="${eCol}"/><ellipse cx="238" cy="90" rx="62" ry="52" fill="${fill}" stroke="${sCol}" stroke-width="2.3"/><ellipse cx="242" cy="90" rx="18" ry="15" fill="rgba(255,156,0,0.18)" stroke="${senCol}" stroke-width="1.8"/><circle cx="282" cy="90" r="4" fill="${wCol}"/>`;
       }
-      return `<svg width="100%" height="${h}" viewBox="0 0 340 180" style="max-width:350px;">
+      const svg = `<svg width="100%" height="${h}" viewBox="0 0 340 180" style="max-width:350px;">
         <line x1="14" y1="90" x2="326" y2="90" stroke="rgba(102,178,255,0.14)" stroke-dasharray="3 5"/>
         ${shapes}
-        <text x="12" y="19" fill="#94a3b8" font-family="monospace" font-size="10">MSD // ${esc((ship?.class_name || "STARSHIP").toUpperCase())}</text>
-        <text x="12" y="170" fill="#ffcc66" font-family="monospace" font-size="10">SCALE ${ship?.scale || 4} // HULL ${ship?.hits || 0}/${ship?.max_hits || 6}</text>
+        <text x="12" y="19" fill="#94a3b8" font-family="monospace" font-size="10">MSD // ${esc(clsName.toUpperCase())}</text>
+        <text x="12" y="170" fill="#ffcc66" font-family="monospace" font-size="10">SCALE ${scale} // HULL ${hits}/${maxHits}</text>
       </svg>`;
+      if (msdSvgCache.size >= 40) msdSvgCache.clear();
+      msdSvgCache.set(cacheKey, svg);
+      return svg;
     }
 
     /* ======================================================================
@@ -3504,6 +3635,8 @@
       oracleLikelihood: "50/50",
       oracleQuestion: "",
       lastCommsKey: "",
+      renderedCommsIds: [],
+      renderedCommsContext: "",
       autoClipboardSync: NEEDS_SANDBOX_SAFENET,
       lastClipboardSyncAt: "",
       storagePersisted: false,
@@ -3511,7 +3644,8 @@
       openRouter: loadOpenRouterConfig(),
       aiBusy: false,
       aiAbortCtrl: null,
-      liveFreeModels: []
+      liveFreeModels: [],
+      lastAiUsage: null
     };
 
     let rosterCache = null;
@@ -3547,33 +3681,55 @@
       return { active_save_id: null, roster: [] };
     }
 
-    function writeWindowVault(roster, activeId) {
+    function writeWindowVault(roster, activeId, preSerializedJson = null) {
+      if (!NEEDS_SANDBOX_SAFENET) return;
       try {
         if (typeof window !== "undefined" && (!window.name || window.name.startsWith(WIN_VAULT_PREFIX))) {
-          window.name = WIN_VAULT_PREFIX + JSON.stringify({
-            v: 1,
-            active_save_id: activeId || roster?.[0]?.save_id || null,
-            roster: roster || []
-          });
+          const json = preSerializedJson !== null
+            ? preSerializedJson
+            : JSON.stringify({
+                v: 1,
+                active_save_id: activeId || roster?.[0]?.save_id || null,
+                roster: roster || []
+              });
+          window.name = WIN_VAULT_PREFIX + json;
         }
       } catch (_) {}
     }
 
+    let vaultIdbPromise = null;
     function openVaultIDB() {
-      return new Promise((resolve) => {
+      if (vaultIdbPromise) return vaultIdbPromise;
+      vaultIdbPromise = new Promise((resolve) => {
         try {
-          if (typeof indexedDB === "undefined" || !indexedDB) return resolve(null);
+          if (typeof indexedDB === "undefined" || !indexedDB) {
+            vaultIdbPromise = null;
+            return resolve(null);
+          }
           const req = indexedDB.open("sta_captains_log_vault_db", 1);
           req.onupgradeneeded = () => {
             const db = req.result;
             if (!db.objectStoreNames.contains("vault")) db.createObjectStore("vault");
           };
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => resolve(null);
+          req.onsuccess = () => {
+            const db = req.result;
+            db.onclose = () => { vaultIdbPromise = null; };
+            db.onversionchange = () => {
+              try { db.close(); } catch (_) {}
+              vaultIdbPromise = null;
+            };
+            resolve(db);
+          };
+          req.onerror = () => {
+            vaultIdbPromise = null;
+            resolve(null);
+          };
         } catch (_) {
+          vaultIdbPromise = null;
           resolve(null);
         }
       });
+      return vaultIdbPromise;
     }
 
     async function writeIDBVault(payload) {
@@ -3600,14 +3756,14 @@
       });
     }
 
-    async function writeOPFSVault(payload) {
+    async function writeOPFSVault(payload, preSerializedJson = null) {
       try {
         if (typeof navigator === "undefined" || typeof navigator.storage?.getDirectory !== "function") return;
         const root = await navigator.storage.getDirectory();
         const fh = await root.getFileHandle(OPFS_VAULT_FILENAME, { create: true });
         if (typeof fh.createWritable !== "function") return;
         const writable = await fh.createWritable();
-        await writable.write(JSON.stringify(payload));
+        await writable.write(preSerializedJson !== null ? preSerializedJson : JSON.stringify(payload));
         await writable.close();
       } catch (_) {}
     }
@@ -3687,9 +3843,11 @@
         ? App.state.character?.save_id
         : (rosterCache[0]?.save_id || null);
       const vaultPayload = { v: 1, active_save_id: activeId, roster: rosterCache };
-      writeWindowVault(rosterCache, activeId);
+      const hasOpfs = typeof navigator !== "undefined" && typeof navigator.storage?.getDirectory === "function";
+      const vaultJson = (NEEDS_SANDBOX_SAFENET || hasOpfs) ? JSON.stringify(vaultPayload) : null;
+      writeWindowVault(rosterCache, activeId, vaultJson);
       writeIDBVault(vaultPayload);
-      writeOPFSVault(vaultPayload);
+      if (hasOpfs) writeOPFSVault(vaultPayload, vaultJson);
       if (!HAS_BROWSER_STORAGE) return;
       try { localStorage.setItem(SAVES_ROSTER_KEY, JSON.stringify(rosterCache)); } catch (_) {}
     }
@@ -3699,7 +3857,9 @@
       const activeId = App.state?.phase === "play"
         ? App.state.character?.save_id
         : (rosterCache[0]?.save_id || null);
-      writeWindowVault(rosterCache, activeId);
+      if (!immediate && NEEDS_SANDBOX_SAFENET) {
+        writeWindowVault(rosterCache, activeId);
+      }
       requestPersistentStorage();
       if (immediate || typeof window === "undefined" || !window.addEventListener) {
         flushRosterToStorage();
@@ -4105,14 +4265,20 @@
     }
 
     function saveState(immediateRoster = false) {
+      let rec = null;
       if (App.state?.phase === "play") {
         pruneStateHistory(App.state);
-        upsertCharacterSave(App.state, immediateRoster);
+        rec = upsertCharacterSave(App.state, immediateRoster);
       }
       if (!HAS_BROWSER_STORAGE) return;
       try {
-        const toStore = App.state ? cloneData(App.state) : { phase: "creation" };
-        delete toStore.saved_campaigns;
+        let toStore;
+        if (rec && rec.state_snapshot) {
+          toStore = rec.state_snapshot;
+        } else {
+          const { saved_campaigns: _sc, ...clean } = App.state || { phase: "creation" };
+          toStore = clean;
+        }
         localStorage.setItem(STORAGE_KEY, JSON.stringify(toStore));
       } catch (_) {}
     }
@@ -4203,9 +4369,9 @@
       syncOpeningLog();
     }
 
-    function syncOpeningLog() {
-      const ch = calculateCharacter(App.wizCharPayload);
-      const sh = calculateShip(App.wizShipPayload);
+    function syncOpeningLog(preChar = null, preShip = null) {
+      const ch = preChar || calculateCharacter(App.wizCharPayload);
+      const sh = preShip || calculateShip(App.wizShipPayload);
       const m = App.wizMission;
       const role = getRoleProfile(ch);
       App.wizOpeningLog = role.isCommanding
@@ -4519,10 +4685,10 @@
         document.getElementById("w-m-lp").addEventListener("click", () => { p.method = "lifepath"; renderWizard(); });
         document.getElementById("w-m-ip").addEventListener("click", () => { p.method = "in_play"; renderWizard(); });
         document.getElementById("w-rand-c").addEventListener("click", () => { playTone("roll"); const m = p.method; App.wizCharPayload = { ...randomCharPayload(App.wizExp.polity_id), method: m }; renderWizard(); });
-        document.getElementById("wc-name").addEventListener("input", e => { p.name = e.target.value; renderWizardPreview(); });
+        document.getElementById("wc-name").addEventListener("input", e => { p.name = e.target.value; scheduleWizardPreview(false); });
         document.getElementById("wc-pro").addEventListener("input", e => { p.pronouns = e.target.value; });
         document.getElementById("wc-sp").addEventListener("change", e => { p.species_id = e.target.value; renderWizard(); });
-        document.getElementById("wc-rank").addEventListener("change", e => { p.rank = e.target.value; syncOpeningLog(); renderWizardPreview(); });
+        document.getElementById("wc-rank").addEventListener("change", e => { p.rank = e.target.value; renderWizardPreview(true); });
         document.getElementById("wc-ass").addEventListener("change", e => {
           p.assignment = e.target.value;
           const aObj = ASSIGNMENT_MAP.get(p.assignment);
@@ -4631,8 +4797,8 @@
           sp.scale = nc.scale; sp.talents = (sp.talents || []).slice(0, nc.scale);
           syncOpeningLog(); renderWizard();
         });
-        document.getElementById("ws-name").addEventListener("input", e => { sp.name = e.target.value; syncOpeningLog(); renderWizardPreview(); });
-        document.getElementById("ws-reg").addEventListener("input", e => { sp.registry = e.target.value; renderWizardPreview(); });
+        document.getElementById("ws-name").addEventListener("input", e => { sp.name = e.target.value; scheduleWizardPreview(true); });
+        document.getElementById("ws-reg").addEventListener("input", e => { sp.registry = e.target.value; scheduleWizardPreview(false); });
         document.getElementById("ws-idio").addEventListener("input", e => { sp.idiosyncrasy = e.target.value; });
         document.getElementById("ws-ridio").addEventListener("click", () => { playTone("roll"); sp.idiosyncrasy = pick(SHIP_IDIOSYNCRASIES); document.getElementById("ws-idio").value = sp.idiosyncrasy; });
         body.querySelectorAll("#ws-tals .focus-pill").forEach(b => b.addEventListener("click", () => {
@@ -4685,10 +4851,30 @@
       renderWizardPreview();
     }
 
-    function renderWizardPreview() {
+    let wizPreviewRaf = null;
+    let wizPreviewSyncLogPending = false;
+    function scheduleWizardPreview(alsoSyncLog = false) {
+      if (alsoSyncLog) wizPreviewSyncLogPending = true;
+      if (typeof requestAnimationFrame !== "function") {
+        const doSync = wizPreviewSyncLogPending;
+        wizPreviewSyncLogPending = false;
+        renderWizardPreview(doSync);
+        return;
+      }
+      if (wizPreviewRaf) return;
+      wizPreviewRaf = requestAnimationFrame(() => {
+        wizPreviewRaf = null;
+        const doSync = wizPreviewSyncLogPending;
+        wizPreviewSyncLogPending = false;
+        renderWizardPreview(doSync);
+      });
+    }
+
+    function renderWizardPreview(alsoSyncLog = false) {
       const box = document.getElementById("wizard-preview-body");
       const c = calculateCharacter(App.wizCharPayload);
       const s = calculateShip(App.wizShipPayload);
+      if (alsoSyncLog) syncOpeningLog(c, s);
       const aSum = Object.values(c.attributes).reduce((a,b)=>a+b,0);
       const dSum = Object.values(c.disciplines).reduce((a,b)=>a+b,0);
       box.innerHTML = `
@@ -4722,12 +4908,10 @@
       else if (App.activeTab === "customize") renderCustomizeTab();
     }
 
-    function renderBridge() {
-      const st = App.state, c = st.character, s = st.ship, m = st.mission;
+    function renderBridgeLeft() {
+      const st = App.state, c = st.character, s = st.ship;
       const dmgSet = new Set(s.damaged_systems || []);
       const blankSet = new Set(c.blank_disciplines || []);
-
-      // LEFT RAIL (uses delegated click handler bound once in bindEvents)
       const left = document.getElementById("bridge-left-rail");
       left.innerHTML = `
         <div class="lcars-panel">
@@ -4752,8 +4936,10 @@
           </div>
         </div>
       `;
+    }
 
-      // CENTER: MISSION TRACKER & INTERNAL SENSORS LOCATION RADAR (delegated click handler in bindEvents)
+    function renderBridgeMission() {
+      const st = App.state, m = st.mission;
       document.getElementById("bridge-episode-heading").textContent = `EPISODE: "${m.episode_title}" (${m.mission_type})`;
       document.getElementById("bridge-act-code").textContent = `ACT ${m.current_act} // ${m.incident.toUpperCase()} + ${m.theme.toUpperCase()}`;
       const mb = document.getElementById("bridge-mission-body");
@@ -4802,7 +4988,10 @@
           </div>
         </div>
       `;
+    }
 
+    function renderBridgeCommsControls() {
+      const st = App.state, c = st.character;
       const brAiBtn = document.getElementById("btn-bridge-ai-cfg");
       if (brAiBtn) {
         if (App.aiBusy) {
@@ -4834,20 +5023,20 @@
       if (contBtn) contBtn.disabled = App.aiBusy;
       if (interpBtn) interpBtn.disabled = App.aiBusy;
 
-      // CENTER: COMMS FEED (diff-keyed so clicking stats/momentum/deltas preserves DOM & reading scroll position!)
-      const feed = document.getElementById("comms-feed");
-      const commsArr = st.comms || [];
-      const nextCommsKey = `${c.save_id || ""}:${commsArr.length}:${commsArr[commsArr.length - 1]?.id || ""}:${App.aiBusy ? 1 : 0}`;
-      if (App.lastCommsKey !== nextCommsKey || !feed.childElementCount) {
-        App.lastCommsKey = nextCommsKey;
-        const lastIdx = commsArr.length - 1;
-        feed.innerHTML = commsArr.map((msg, idx) => `
-          <article class="comm-msg ${esc(msg.sender)}">
+      const commsInp = document.getElementById("comms-input");
+      if (commsInp) commsInp.placeholder = getRoleProfile(c).placeholder;
+    }
+
+    function renderCommArticleHTML(msg, isLast) {
+      const usageTxt = msg.usage ? formatUsageShort(msg.usage) : "";
+      return `
+          <article class="comm-msg ${esc(msg.sender)}" data-msg-id="${esc(msg.id || "")}">
             <div class="comm-meta">
               <span>${esc(msg.sender_label)}</span>
-              <span style="display:inline-flex; align-items:center; gap:6px;">
+              <span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+                ${usageTxt ? `<span style="opacity:0.78; font-size:10px; color:var(--lcars-teal);">${esc(usageTxt)}</span>` : ""}
                 ${msg.is_pending ? `<button type="button" class="lcars-btn danger sm btn-cancel-ai" style="padding:2px 8px; font-size:10.5px;">CANCEL</button>` : ""}
-                ${(!App.aiBusy && idx === lastIdx && msg.can_regen && isOpenRouterActive()) ? `<button type="button" class="lcars-btn ghost sm btn-regen-ai" style="padding:2px 8px; font-size:10.5px;" title="Reroll this AI reply">↻ REGENERATE</button>` : ""}
+                ${(!App.aiBusy && isLast && msg.can_regen && isOpenRouterActive()) ? `<button type="button" class="lcars-btn ghost sm btn-regen-ai" style="padding:2px 8px; font-size:10.5px;" title="Reroll this AI reply">↻ REGENERATE</button>` : ""}
                 <span>${esc((msg.timestamp||"").slice(11,19))} UTC</span>
               </span>
             </div>
@@ -4855,13 +5044,76 @@
             <div class="comm-body">${formatRich(msg.content)}</div>
             ${(msg.suggestions||[]).length ? `<div class="comm-suggestions">${msg.suggestions.map(sg=>`<button type="button" class="chip-btn btn-sg" data-sg="${esc(sg)}">${esc(sg)}</button>`).join("")}</div>` : ""}
           </article>
-        `).join("");
-        feed.scrollTop = feed.scrollHeight;
-      }
-      const commsInp = document.getElementById("comms-input");
-      if (commsInp) commsInp.placeholder = getRoleProfile(c).placeholder;
+        `;
+    }
 
-      // RIGHT RAIL
+    function renderBridgeCommsFeed() {
+      const st = App.state, c = st.character;
+      const feed = document.getElementById("comms-feed");
+      const commsArr = st.comms || [];
+      const saveId = c.save_id || "";
+      const orActiveFlag = isOpenRouterActive() ? 1 : 0;
+      const ctx = `${saveId}|${App.aiBusy ? 1 : 0}|${orActiveFlag}`;
+      const nextCommsKey = `${ctx}:${commsArr.length}:${commsArr[commsArr.length - 1]?.id || ""}`;
+      if (App.lastCommsKey === nextCommsKey && feed.childElementCount === commsArr.length) return;
+
+      const prevIds = Array.isArray(App.renderedCommsIds) ? App.renderedCommsIds : [];
+      const prevSaveId = String(App.renderedCommsContext || "").split("|")[0];
+      const oldLen = prevIds.length;
+      const canPatchTail = Boolean(
+        oldLen > 0 &&
+        prevSaveId === saveId &&
+        feed.childElementCount === oldLen &&
+        typeof feed.insertAdjacentHTML === "function" &&
+        commsArr.length >= oldLen - 1
+      );
+
+      let prefixMatches = canPatchTail;
+      if (prefixMatches) {
+        const keepLen = Math.max(0, oldLen - 1);
+        for (let i = 0; i < keepLen; i++) {
+          if (commsArr[i]?.id !== prevIds[i]) {
+            prefixMatches = false;
+            break;
+          }
+        }
+      }
+
+      if (prefixMatches && commsArr.length > 0) {
+        const lastOldIdx = oldLen - 1;
+        const lastOldId = prevIds[lastOldIdx];
+        const lastOldMatches = commsArr[lastOldIdx]?.id === lastOldId;
+        const lastOldEl = feed.lastElementChild;
+
+        if (!lastOldMatches) {
+          if (lastOldEl && typeof lastOldEl.remove === "function") lastOldEl.remove();
+          const tailHTML = commsArr.slice(lastOldIdx).map((msg, i, arr) => renderCommArticleHTML(msg, i === arr.length - 1)).join("");
+          if (tailHTML) feed.insertAdjacentHTML("beforeend", tailHTML);
+        } else if (commsArr.length > oldLen) {
+          const oldRegen = lastOldEl?.querySelector?.(".btn-regen-ai");
+          if (oldRegen && typeof oldRegen.remove === "function") oldRegen.remove();
+          const tailHTML = commsArr.slice(oldLen).map((msg, i, arr) => renderCommArticleHTML(msg, i === arr.length - 1)).join("");
+          if (tailHTML) feed.insertAdjacentHTML("beforeend", tailHTML);
+        } else if (lastOldEl && App.renderedCommsContext !== ctx) {
+          lastOldEl.outerHTML = renderCommArticleHTML(commsArr[commsArr.length - 1], true);
+        }
+        App.lastCommsKey = nextCommsKey;
+        App.renderedCommsIds = commsArr.map(x => x.id);
+        App.renderedCommsContext = ctx;
+        feed.scrollTop = feed.scrollHeight;
+        return;
+      }
+
+      const lastIdx = commsArr.length - 1;
+      feed.innerHTML = commsArr.map((msg, idx) => renderCommArticleHTML(msg, idx === lastIdx)).join("");
+      App.lastCommsKey = nextCommsKey;
+      App.renderedCommsIds = commsArr.map(x => x.id);
+      App.renderedCommsContext = ctx;
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function renderBridgeRight() {
+      const st = App.state, c = st.character, s = st.ship;
       const right = document.getElementById("bridge-right-rail");
       const conf = st.conflict;
       const lm = st.matrix_log[0];
@@ -4912,10 +5164,10 @@
       document.getElementById("br-ynbtn").onclick = () => {
         playTone("roll");
         st.matrix_log.unshift(rollMatrix("yes_no", { likelihood: App.oracleLikelihood, question: App.oracleQuestion }));
-        App.oracleQuestion = ""; saveState(); renderBridge();
+        App.oracleQuestion = ""; saveState(); renderBridgeRight();
       };
       if (conf.active) {
-        document.getElementById("cf-ehit").onclick = () => { conf.enemy_hits = Math.min(conf.enemy_max_hits, conf.enemy_hits + 1); if (conf.enemy_hits >= conf.enemy_max_hits) conf.status = "victory"; saveState(); renderBridge(); };
+        document.getElementById("cf-ehit").onclick = () => { conf.enemy_hits = Math.min(conf.enemy_max_hits, conf.enemy_hits + 1); if (conf.enemy_hits >= conf.enemy_max_hits) conf.status = "victory"; saveState(); renderBridgeRight(); };
         document.getElementById("cf-end").onclick = () => { conf.active = false; st.experience.alert_condition = "green"; saveState(); renderAll(); };
       } else {
         document.getElementById("cf-sp").onclick = () => {
@@ -4930,6 +5182,14 @@
           st.experience.alert_condition = "red"; playTone("threat"); saveState(); renderAll();
         };
       }
+    }
+
+    function renderBridge() {
+      renderBridgeLeft();
+      renderBridgeMission();
+      renderBridgeCommsControls();
+      renderBridgeCommsFeed();
+      renderBridgeRight();
     }
 
     function buildRollerHTML(pfx) {
@@ -5331,13 +5591,32 @@
       document.querySelectorAll("#main-nav .lcars-tab").forEach(b => b.onclick = () => { playTone("tap"); App.activeTab = b.dataset.tab; renderPlayView(); });
       document.querySelectorAll("#wizard-step-bar .wiz-step").forEach(b => b.onclick = () => { playTone("tap"); App.wizStep = Number(b.dataset.wstep); renderWizard(); });
 
-      document.getElementById("btn-hdr-momentum").onclick = () => { if (App.state.phase !== "play") return; playTone("tap"); App.state.resources.momentum = !App.state.resources.momentum; saveState(); renderAll(); };
-      document.getElementById("btn-hdr-threat").onclick = () => { if (App.state.phase !== "play") return; playTone("tap"); App.state.resources.threat = !App.state.resources.threat; saveState(); renderAll(); };
+      document.getElementById("btn-hdr-momentum").onclick = () => {
+        if (App.state.phase !== "play") return;
+        playTone("tap");
+        App.state.resources.momentum = !App.state.resources.momentum;
+        saveState();
+        renderHeader();
+        if (App.activeTab === "bridge") renderBridgeRight();
+        else if (App.activeTab === "dice") renderDiceTab();
+      };
+      document.getElementById("btn-hdr-threat").onclick = () => {
+        if (App.state.phase !== "play") return;
+        playTone("tap");
+        App.state.resources.threat = !App.state.resources.threat;
+        saveState();
+        renderHeader();
+        if (App.activeTab === "bridge") renderBridgeRight();
+        else if (App.activeTab === "dice") renderDiceTab();
+      };
       document.getElementById("btn-hdr-alert").onclick = () => {
         if (App.state.phase !== "play") return;
         const c = App.state.experience.alert_condition;
         App.state.experience.alert_condition = c === "green" ? "yellow" : c === "yellow" ? "red" : "green";
-        playTone(App.state.experience.alert_condition === "red" ? "threat" : "tap"); saveState(); renderAll();
+        document.body.setAttribute("data-alert", App.state.experience.alert_condition);
+        playTone(App.state.experience.alert_condition === "red" ? "threat" : "tap");
+        saveState();
+        renderHeader();
       };
       document.getElementById("btn-hdr-ai").onclick = openOpenRouterModal;
       const brAiCfgBtn = document.getElementById("btn-bridge-ai-cfg");
@@ -5417,15 +5696,15 @@
         const navBtn = e.target.closest("[data-nav-tab]");
         if (navBtn) { App.activeTab = navBtn.dataset.navTab; renderPlayView(); return; }
         const pa = e.target.closest("[data-pa]");
-        if (pa) { playTone("tap"); if (App.roller.mode !== "captain_ship") App.roller.mode = "personal"; App.roller.stat1 = pa.dataset.pa; renderBridge(); return; }
+        if (pa) { playTone("tap"); if (App.roller.mode !== "captain_ship") App.roller.mode = "personal"; App.roller.stat1 = pa.dataset.pa; renderBridgeLeft(); renderBridgeRight(); return; }
         const pd = e.target.closest("[data-pd]");
-        if (pd) { playTone("tap"); if (App.roller.mode !== "ship_captain") App.roller.mode = "personal"; App.roller.stat2 = pd.dataset.pd; renderBridge(); return; }
+        if (pd) { playTone("tap"); if (App.roller.mode !== "ship_captain") App.roller.mode = "personal"; App.roller.stat2 = pd.dataset.pd; renderBridgeLeft(); renderBridgeRight(); return; }
         const ps = e.target.closest("[data-ps]");
-        if (ps) { playTone("tap"); if (App.roller.mode !== "ship_only") App.roller.mode = "ship_captain"; App.roller.stat1 = ps.dataset.ps; renderBridge(); return; }
+        if (ps) { playTone("tap"); if (App.roller.mode !== "ship_only") App.roller.mode = "ship_captain"; App.roller.stat1 = ps.dataset.ps; renderBridgeLeft(); renderBridgeRight(); return; }
         const pdep = e.target.closest("[data-pdep]");
-        if (pdep) { playTone("tap"); App.roller.mode = "ship_only"; if (!SHIP_SYSTEMS.includes(App.roller.stat1)) App.roller.stat1 = "Sensors"; App.roller.stat2 = pdep.dataset.pdep; renderBridge(); return; }
+        if (pdep) { playTone("tap"); App.roller.mode = "ship_only"; if (!SHIP_SYSTEMS.includes(App.roller.stat1)) App.roller.stat1 = "Sensors"; App.roller.stat2 = pdep.dataset.pdep; renderBridgeLeft(); renderBridgeRight(); return; }
         const pf = e.target.closest("[data-pf]");
-        if (pf) { playTone("tap"); App.roller.focus = App.roller.focus === pf.dataset.pf ? "" : pf.dataset.pf; renderBridge(); return; }
+        if (pf) { playTone("tap"); App.roller.focus = App.roller.focus === pf.dataset.pf ? "" : pf.dataset.pf; renderBridgeLeft(); renderBridgeRight(); return; }
         const qv = e.target.closest(".btn-qv");
         if (qv) {
           playTone("tap");
@@ -5460,15 +5739,15 @@
           return;
         }
         const actEl = e.target.closest("[data-act]");
-        if (actEl) { playTone("tap"); m.current_act = Number(actEl.dataset.act); saveState(); renderBridge(); return; }
+        if (actEl) { playTone("tap"); m.current_act = Number(actEl.dataset.act); saveState(); renderBridgeMission(); return; }
         const saEl = e.target.closest("[data-sa]");
-        if (saEl) { playTone("tap"); const sc = m.acts[saEl.dataset.sa].scenes; sc[Number(saEl.dataset.si)] = !sc[Number(saEl.dataset.si)]; saveState(); renderBridge(); return; }
+        if (saEl) { playTone("tap"); const sc = m.acts[saEl.dataset.sa].scenes; sc[Number(saEl.dataset.si)] = !sc[Number(saEl.dataset.si)]; saveState(); renderBridgeMission(); return; }
         const caEl = e.target.closest("[data-ca]");
-        if (caEl) { playTone("tap"); const cp = m.acts[caEl.dataset.ca].complications[Number(caEl.dataset.ci)]; cp.resolved = !cp.resolved; saveState(); renderBridge(); return; }
+        if (caEl) { playTone("tap"); const cp = m.acts[caEl.dataset.ca].complications[Number(caEl.dataset.ci)]; cp.resolved = !cp.resolved; saveState(); renderBridgeMission(); return; }
         const daEl = e.target.closest("[data-da]");
-        if (daEl) { m.active_advantages.splice(Number(daEl.dataset.da), 1); saveState(); renderBridge(); return; }
+        if (daEl) { m.active_advantages.splice(Number(daEl.dataset.da), 1); saveState(); renderBridgeMission(); return; }
         const dcEl = e.target.closest("[data-dc]");
-        if (dcEl) { m.active_complications.splice(Number(dcEl.dataset.dc), 1); saveState(); renderBridge(); return; }
+        if (dcEl) { m.active_complications.splice(Number(dcEl.dataset.dc), 1); saveState(); renderBridgeMission(); return; }
         const npcBtn = e.target.closest(".btn-talk-npc");
         if (npcBtn) {
           playTone("tap");
@@ -5689,7 +5968,7 @@
         App.state.story.auto_roll = !(App.state.story.auto_roll !== false);
         playTone("tap");
         saveState();
-        renderBridge();
+        renderBridgeCommsControls();
       };
 
       document.getElementById("btn-copy-packet").onclick = () => {
@@ -5723,25 +6002,26 @@
         const raw = document.getElementById("ag-import-text").value.trim();
         if (!raw) return;
         let narrative = raw;
-        const match = raw.match(/\[ANTIGRAVITY_UPDATE\]([\s\S]*?)\[\/ANTIGRAVITY_UPDATE\]/);
+        const match = raw.match(/\[(ANTIGRAVITY_UPDATE|STATE_UPDATE)\]([\s\S]*?)\[\/\1\]/i);
         let suggestions = [];
+        const stateChanges = [];
         if (match) {
           narrative = raw.replace(match[0], "").trim();
           try {
-            const mut = JSON.parse(match[1].trim());
-            if (mut.alert_condition) App.state.experience.alert_condition = mut.alert_condition;
-            if (typeof mut.momentum === "boolean") App.state.resources.momentum = mut.momentum;
-            if (typeof mut.threat === "boolean") App.state.resources.threat = mut.threat;
-            if (mut.add_advantage) App.state.mission.active_advantages.push(mut.add_advantage);
-            if (mut.add_complication) App.state.mission.active_complications.push(mut.add_complication);
-            if (mut.advance_scene) {
-              const sc = App.state.mission.acts[String(App.state.mission.current_act)].scenes;
-              const idx = sc.indexOf(false); if (idx >= 0) sc[idx] = true;
-            }
-            if (Array.isArray(mut.suggestions)) suggestions = mut.suggestions;
+            const cleaned = match[2].trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+            const mut = JSON.parse(cleaned);
+            suggestions = applyDynamicGMStateUpdate(App.state, mut, stateChanges);
           } catch (_) {}
         }
-        App.state.comms.push({ id: uid(), sender: "antigravity", sender_label: "ANTIGRAVITY // LIVE SUBSPACE GAME MASTER", timestamp: nowIso(), content: narrative, suggestions });
+        App.state.comms.push({
+          id: uid(),
+          sender: "antigravity",
+          sender_label: "ANTIGRAVITY // LIVE SUBSPACE GAME MASTER",
+          timestamp: nowIso(),
+          state_changes: stateChanges,
+          content: narrative,
+          suggestions
+        });
         document.getElementById("ag-import-text").value = "";
         drawer.classList.add("hidden");
         playTone("hail"); saveState(true); renderAll(); autoSnapshotToClipboard(); showToast("ANTIGRAVITY TRANSMISSION RECEIVED");

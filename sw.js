@@ -1,4 +1,4 @@
-const CACHE_NAME = "sta-captains-log-v3";
+const CACHE_NAME = "sta-captains-log-v4";
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
@@ -45,16 +45,37 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for HTML, manifest, and navigation so GitHub Pages updates apply immediately when online
+  // Network-first with 2s timeout fallback to cache so updates apply promptly without stalling weak mobile links
+  const netPromise = fetch(req).then((res) => {
+    if (res && res.ok) {
+      const copy = res.clone();
+      caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+    }
+    return res;
+  });
+  event.waitUntil(netPromise.catch(() => {}));
+
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+    caches.match(req)
+      .then((cached) => cached || (req.mode === "navigate" ? caches.match("./index.html") : undefined))
+      .then((cached) => {
+        if (!cached) {
+          return netPromise.catch(() => (req.mode === "navigate" ? caches.match("./index.html") : undefined));
         }
-        return res;
+        let timer;
+        const timeoutPromise = new Promise((resolve) => {
+          timer = setTimeout(() => resolve(cached), 2000);
+        });
+        return Promise.race([
+          netPromise.then((res) => {
+            clearTimeout(timer);
+            return res || cached;
+          }).catch(() => {
+            clearTimeout(timer);
+            return cached;
+          }),
+          timeoutPromise
+        ]);
       })
-      .catch(() => caches.match(req).then((cached) => cached || (req.mode === "navigate" ? caches.match("./index.html") : undefined)))
   );
 });
