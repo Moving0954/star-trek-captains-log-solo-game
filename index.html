@@ -726,7 +726,7 @@
               <div class="comms-feed" id="comms-feed" aria-live="polite"></div>
 
               <form id="comms-form" style="display:flex; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid var(--line-subtle);">
-                <label class="field-label" for="comms-input">HAIL ANTIGRAVITY — ORDERS, DIALOGUE, ACTION, OR EXPERIENCE TUNING</label>
+                <label class="field-label" id="comms-input-label" for="comms-input">HAIL ANTIGRAVITY — ORDERS, DIALOGUE, ACTION, OR EXPERIENCE TUNING</label>
                 <textarea id="comms-input" placeholder="e.g., 'Helm, bring us within 20,000 km of the subspace rift. Open hailing frequencies on all Starfleet bands...'"></textarea>
                 <div class="btn-row" style="justify-content:space-between;">
                   <div class="btn-row">
@@ -1639,8 +1639,36 @@
       const name = (ch?.name || "Officer").trim();
       const lastName = name.split(/\s+/).slice(-1)[0] || name;
 
+      const discMap = ch?.disciplines || {};
+      const assignObj = ASSIGNMENT_MAP.get(ch?.assignment || "");
+      const isEnlistedHint = a.includes("enlisted") || a.includes("petty officer");
+      const fallbackDisc = assignObj?.dept || (isEnlistedHint ? "Engineering" : "Science");
+      let topDisc = fallbackDisc;
+      let topScore = -1;
+      for (const d of DISCIPLINES) {
+        const val = Number(discMap[d] || 0);
+        if (val > topScore || (val === topScore && d === fallbackDisc)) {
+          topScore = val;
+          topDisc = d;
+        }
+      }
+      const topFocus = String((ch?.focuses || [])[0] || "").trim();
+      const supByDisc = {
+        Engineering: "engineer",
+        Science: "science",
+        Security: "security",
+        Medicine: "medical",
+        Conn: "xo",
+        Command: "xo"
+      };
+      const baseMeta = { topDisc, topFocus };
+
       if (a.includes("commanding officer") || a.includes("/ captain")) {
         return {
+          ...baseMeta,
+          tier: "command",
+          roleClass: "captain",
+          supervisorRoleKey: null,
           isCommanding: true,
           logPrefix: "Captain's Log",
           logbookTitle: "CAPTAIN'S LOGBOOK",
@@ -1652,92 +1680,330 @@
       }
       if (a.includes("executive officer") || a.includes("first officer")) {
         return {
+          ...baseMeta,
+          tier: "senior_staff",
+          roleClass: "xo",
+          supervisorRoleKey: "captain",
           isCommanding: false,
           logPrefix: "First Officer's Log",
           logbookTitle: "FIRST OFFICER'S LOGBOOK",
           salutation: `${r} ${lastName}`,
           station: "Main Bridge",
-          placeholder: "e.g., 'I step beside the Captain's chair to advise caution, then comm Main Engineering for shield status...'",
-          suggestions: ["Advise the Captain face-to-face on the Bridge", "Head to Transporter Room 1 to assemble an away team", "Comm Main Engineering for power reserve telemetry"]
+          placeholder: "e.g., 'I coordinate the department readiness check and brief the Captain beside the command chair...'",
+          suggestions: ["Coordinate department readiness checks for the Captain", "Head to Transporter Room 1 to stage a standby away team", "Recommend an alert posture adjustment to the Captain"]
+        };
+      }
+      if (a.includes("communications") || a.includes("diplomatic")) {
+        return {
+          ...baseMeta,
+          tier: "senior_staff",
+          roleClass: "comms",
+          supervisorRoleKey: "captain",
+          isCommanding: false,
+          logPrefix: "Communications Log",
+          logbookTitle: "COMMUNICATIONS & DIPLOMACY LOGBOOK",
+          salutation: `${r} ${lastName}`,
+          station: "Main Bridge",
+          placeholder: "e.g., 'At Comms, I clean up the subspace carrier wave and flag the encrypted header for the Captain...'",
+          suggestions: ["Clean and decrypt the incoming subspace carrier wave", "Prep standard Starfleet hail protocols for the Captain", "Brief the Captain on linguistic and cultural cues in the signal"]
         };
       }
       if (a.includes("chief engineer") || a.includes("operations")) {
         const isOps = a.includes("operations");
         return {
+          ...baseMeta,
+          tier: "senior_staff",
+          roleClass: isOps ? "operations" : "engineer",
+          supervisorRoleKey: "captain",
           isCommanding: false,
           logPrefix: isOps ? "Operations Officer's Log" : "Chief Engineer's Log",
           logbookTitle: isOps ? "OPERATIONS LOGBOOK" : "ENGINEERING LOGBOOK",
           salutation: `${r} ${lastName}`,
           station: isOps ? "Operations & Lower Decks" : "Main Engineering",
-          placeholder: "e.g., 'I check the warp core harmonics at the master table, then tap my combadge to warn the Captain up on the Bridge...'",
-          suggestions: ["Run a warp core & EPS diagnostic here in Engineering", "Tap combadge to report findings up to the Main Bridge", "Take the turbolift up to Astrometrics & Science Lab"]
+          placeholder: "e.g., 'I check the warp core harmonics at the master table, then tap my combadge to report status up to the Bridge...'",
+          suggestions: ["Run a warp core & EPS diagnostic here in Engineering", "Tap combadge to report findings up to the Captain", "Reallocate secondary power buses to stabilize sensors"]
         };
       }
       if (a.includes("medical")) {
         return {
+          ...baseMeta,
+          tier: "senior_staff",
+          roleClass: "medical",
+          supervisorRoleKey: "captain",
           isCommanding: false,
           logPrefix: "Chief Medical Officer's Log",
           logbookTitle: "MEDICAL LOGBOOK",
           salutation: `Doctor ${lastName}`,
           station: "Sickbay",
-          placeholder: "e.g., 'In Sickbay, I calibrate our bio-filters and open a comm channel up to the Main Bridge...'",
-          suggestions: ["Calibrate bio-filters and scan for neural resonance in Sickbay", "Comm the Main Bridge with a medical hazard advisory", "Head to Transporter Room 1 with a trauma medkit"]
+          placeholder: "e.g., 'In Sickbay, I calibrate our bio-filters and open a comm channel up to the Captain...'",
+          suggestions: ["Calibrate bio-filters and scan for neural resonance in Sickbay", "Comm the Captain with a medical hazard advisory", "Stage trauma medkits near Transporter Room 1"]
         };
       }
       if (a.includes("counselor")) {
         return {
+          ...baseMeta,
+          tier: "senior_staff",
+          roleClass: "counselor",
+          supervisorRoleKey: "captain",
           isCommanding: false,
           logPrefix: "Counselor's Log",
           logbookTitle: "COUNSELOR'S LOGBOOK",
           salutation: `Counselor ${lastName}`,
           station: "Counselor's Office / Ten Forward",
-          placeholder: "e.g., 'I listen closely to the cadence of the transmission and take the turbolift to the Main Bridge to advise the Captain...'",
-          suggestions: ["Take the turbolift to Main Bridge to advise on diplomacy", "Assess crew stress and telepathic echoes from Ten Forward", "Comm the Captain with a psychological profile of the contact"]
+          placeholder: "e.g., 'I listen closely to the cadence of the transmission and prepare a psychological brief for the Captain...'",
+          suggestions: ["Analyze tone and stress cues in the contact's transmission", "Check on crew morale in Ten Forward during alert prep", "Brief the Captain with a diplomatic assessment"]
         };
       }
-      if (a.includes("science") || a.includes("civilian")) {
-        const isCiv = a.includes("civilian");
+      if (a.includes("civilian")) {
         return {
+          ...baseMeta,
+          tier: "junior",
+          roleClass: "civilian",
+          supervisorRoleKey: supByDisc[topDisc] || "science",
           isCommanding: false,
-          logPrefix: isCiv ? "Personal Expedition Log" : "Science Officer's Log",
-          logbookTitle: isCiv ? "EXPEDITION LOGBOOK" : "SCIENCE LOGBOOK",
-          salutation: isCiv ? name : `${r} ${lastName}`,
+          logPrefix: "Personal Expedition Log",
+          logbookTitle: "EXPEDITION LOGBOOK",
+          salutation: name,
           station: "Astrometrics & Science Lab",
-          placeholder: "e.g., 'In Astrometrics, I project the spectral waveform overhead and patch the feed up to the Main Bridge...'",
-          suggestions: ["Project a high-res spectral map in Astrometrics", "Patch Astrometrics telemetry up to the Main Bridge", "Take the turbolift to Main Engineering to cross-check deflector logs"]
+          placeholder: "e.g., 'At the Astrometrics lab console, I cross-check the anomaly curves and share my notes with the Chief Science Officer...'",
+          suggestions: ["Cross-check the anomaly curves against expedition archives", "Share preliminary notes with your supervising officer", "Request lab access to run a passive spectral sweep"]
+        };
+      }
+      if (a.includes("science")) {
+        return {
+          ...baseMeta,
+          tier: "senior_staff",
+          roleClass: "science",
+          supervisorRoleKey: "captain",
+          isCommanding: false,
+          logPrefix: "Science Officer's Log",
+          logbookTitle: "SCIENCE LOGBOOK",
+          salutation: `${r} ${lastName}`,
+          station: "Astrometrics & Science Lab",
+          placeholder: "e.g., 'In Astrometrics, I project the spectral waveform overhead and patch the feed up to the Captain...'",
+          suggestions: ["Project a high-res spectral map in Astrometrics", "Patch Astrometrics telemetry up to the Captain", "Coordinate deflector calibration with Main Engineering"]
         };
       }
       if (a.includes("security") || a.includes("tactical") || a.includes("intelligence")) {
         return {
+          ...baseMeta,
+          tier: "senior_staff",
+          roleClass: "security",
+          supervisorRoleKey: "captain",
           isCommanding: false,
           logPrefix: "Security Officer's Log",
           logbookTitle: "SECURITY & TACTICAL LOGBOOK",
           salutation: `${r} ${lastName}`,
           station: "Tactical & Security",
-          placeholder: "e.g., 'From Tactical & Security, I sweep internal decks for intrusions and comm the Bridge with shield recommendations...'",
-          suggestions: ["Sweep internal sensor grids from Tactical & Security", "Take the turbolift to Main Bridge Tactical station", "Muster an armed security detail in Transporter Room 1"]
+          placeholder: "e.g., 'From Tactical & Security, I sweep internal decks for intrusions and recommend shield posture to the Captain...'",
+          suggestions: ["Sweep internal sensor grids from Tactical & Security", "Report threat assessment & shield recommendations to the Captain", "Muster a standby security detail in Transporter Room 1"]
         };
       }
       if (a.includes("flight") || a.includes("conn")) {
         return {
+          ...baseMeta,
+          tier: "senior_staff",
+          roleClass: "conn",
+          supervisorRoleKey: "captain",
           isCommanding: false,
           logPrefix: "Flight Control Log",
           logbookTitle: "FLIGHT CONTROL LOGBOOK",
           salutation: `${r} ${lastName}`,
           station: "Main Bridge",
-          placeholder: "e.g., 'At the Helm on the Bridge, I plot an evasive approach vector and glance back toward the Captain...'",
-          suggestions: ["Plot a precision approach vector at the Bridge Helm", "Head down to Shuttlebay 1 to prep a Type-6 shuttle", "Coordinate thruster power over comm with Main Engineering"]
+          placeholder: "e.g., 'At the Helm on the Bridge, I compute two approach vectors and await the Captain's course call...'",
+          suggestions: ["Plot safe station-keeping and evasive vectors at the Helm", "Report thruster drift risks to the Captain", "Check small-craft launch readiness with Shuttlebay 1"]
+        };
+      }
+      if (isEnlistedHint) {
+        return {
+          ...baseMeta,
+          tier: "junior",
+          roleClass: "enlisted",
+          supervisorRoleKey: supByDisc[topDisc] || "engineer",
+          isCommanding: false,
+          logPrefix: "Personal Duty Log",
+          logbookTitle: "DUTY LOGBOOK",
+          salutation: `${r} ${lastName}`,
+          station: "Operations & Lower Decks",
+          placeholder: "e.g., 'On Deck 8, I open the conduit bulkhead, check the relay draw, and report the fault back to my Chief...'",
+          suggestions: ["Open the local junction panel and run a hands-on bypass check", "Report relay readings up to your department head", "Coordinate a backup tool kit with your shift partner"]
         };
       }
       return {
+        ...baseMeta,
+        tier: "junior",
+        roleClass: "junior",
+        supervisorRoleKey: supByDisc[topDisc] || "science",
         isCommanding: false,
         logPrefix: "Personal Log",
         logbookTitle: "PERSONAL DUTY LOGBOOK",
         salutation: `${r} ${lastName}`,
         station: "Operations & Lower Decks",
-        placeholder: "e.g., 'On Deck 8 Operations, I trace the odd conduit surge beside my shift partner before calling the Bridge...'",
-        suggestions: ["Trace the anomalous console surge here on Deck 8", "Comm your department head with a diagnostic alert", "Take the turbolift to Main Engineering to check the relays"]
+        placeholder: "e.g., 'On Deck 8 Operations, I run the diagnostic my department head asked for and report back with the numbers...'",
+        suggestions: ["Run the local diagnostic your department head assigned", "Check the anomaly trace beside your shift partner on Deck 8", "Report your findings back up to your department head"]
       };
+    }
+
+    function resolveChainOfCommand(ch, crew = []) {
+      const role = getRoleProfile(ch);
+      const list = Array.isArray(crew) ? crew : [];
+      const captain = list.find(c => c.roleKey === "captain") || null;
+      const xo = list.find(c => c.roleKey === "xo") || null;
+      let supervisor = null;
+      if (role.tier === "senior_staff") {
+        supervisor = captain || xo || list[0] || null;
+      } else if (role.tier === "junior") {
+        supervisor = list.find(c => c.roleKey === role.supervisorRoleKey) || xo || captain || list[0] || null;
+      }
+      const peer = (role.tier === "junior"
+        ? list.find(c => c.roleKey === "junior" && c !== supervisor)
+        : null)
+        || list.find(c => c.location === role.station && c !== captain && c !== supervisor)
+        || list.find(c => c !== captain && c !== supervisor)
+        || list[0]
+        || null;
+      return { role, captain, xo, supervisor, peer };
+    }
+
+    function buildRoleTask(ch, chain, m, plot, stage = 0, inCombat = false) {
+      const role = chain.role;
+      const capLabel = chain.captain ? `${chain.captain.rank} ${chain.captain.name}` : "the Captain";
+      const supLabel = chain.supervisor ? `${chain.supervisor.rank} ${chain.supervisor.name}` : capLabel;
+      const supLoc = chain.supervisor?.location || "the Bridge";
+      const loc = role.station;
+      const theme = m?.theme || "the anomaly";
+      const vessel = plot?.counterpart_vessel || "the unknown vessel";
+      const focal = String(plot?.focal_source || theme).replace(/\*/g, "");
+      const focClause = role.topFocus ? ` using your ${role.topFocus} training` : "";
+
+      if (role.tier === "command") {
+        return {
+          captainDecision: "",
+          task: "",
+          suggestions: role.suggestions
+        };
+      }
+
+      if (role.tier === "senior_staff") {
+        const capDecisions = inCombat
+          ? `${capLabel} orders evasive maneuvers and focused disabling fire against *${vessel}*.`
+          : stage === 0
+            ? `${capLabel} orders the helm to hold at safe perimeter distance, keeps scanners passive on the ${theme}, and places departments on standby.`
+            : stage === 1
+              ? `${capLabel} raises Yellow Alert and opens the main viewscreen to answer ${plot?.counterpart_name || "the contact"} directly.`
+              : stage === 2
+                ? `${capLabel} commits the ship to a careful stabilization plan rather than withdrawing from Sector ${plot?.sector || "47"}.`
+                : stage === 3
+                  ? `${capLabel} orders all stations to hold steady through the final push and lock power onto ${focal}.`
+                  : `${capLabel} orders Condition Green and commends every department.`;
+
+        let task = "";
+        let suggestions = [];
+        if (stage >= 4 && !inCombat) {
+          task = `Wrap up ${role.topDisc} post-mission checks and submit your section report to ${capLabel}.`;
+          suggestions = [
+            `Submit your ${role.topDisc} debrief report to ${capLabel}`,
+            `Head to Counselor's Office / Ten Forward to check in with the crew`,
+            `Log your closing entry and stand by for our next assignment`
+          ];
+        } else {
+          const rc = role.roleClass;
+          if (inCombat) {
+            if (rc === "engineer" || rc === "operations") task = `Keep shields and warp-to-phaser distribution online in ${loc} while *${vessel}* fires on us.`;
+            else if (rc === "medical") task = `Ready Sickbay triage and dispatch emergency trauma kits to decks taking shockwave hits.`;
+            else if (rc === "security") task = `Coordinate targeting lock on *${vessel}*'s propulsion emitters and track boarding/shield integrity.`;
+            else if (rc === "conn") task = `Fly ${capLabel}'s evasive corridor around the ${theme} without exposing our aft shields.`;
+            else if (rc === "science") task = `Feed real-time blind-spot telemetry on *${vessel}*'s shields up to Tactical.`;
+            else task = `Coordinate your station's crisis response to support ${capLabel}'s battle orders.`;
+          } else if (stage === 0) {
+            if (rc === "engineer" || rc === "operations") task = `Isolate the power/EPS feedback from the ${theme} and confirm our shields and deflector can handle an active sweep.`;
+            else if (rc === "medical") task = `Scan the ${theme} telemetry for biological or neural hazards and prep Sickbay bio-filters just in case.`;
+            else if (rc === "security") task = `Assess the perimeter shadow on tactical sensors, verify internal security seals, and recommend shield posture to ${capLabel}.`;
+            else if (rc === "conn") task = `Plot two safe station-keeping approach vectors around the ${theme} and report thruster drift risks.`;
+            else if (rc === "science") task = `Triangulate the carrier wave inside the ${theme} and verify whether it's natural or artificial before we move closer.`;
+            else if (rc === "comms") task = `Clean up the anomalous carrier signal, check for linguistic patterns, and prep open-channel hail protocols.`;
+            else if (rc === "counselor") task = `Review incoming signal cadence and crew stress readouts, then advise ${capLabel} on diplomatic tone.`;
+            else task = `Verify cross-department readiness and compile status reports for ${capLabel} before we commit.`;
+          } else if (stage === 1) {
+            task = rc === "medical" ? `Screen *${vessel}*'s hull biosigns and advise ${capLabel} on medical risk inside ${focal}.`
+              : rc === "engineer" || rc === "operations" ? `Inspect our deflector and power reserve margins so we can protect ${focal} during negotiations.`
+              : rc === "security" ? `Run a discreet passive scan of *${vessel}*'s weapons readiness while ${capLabel} handles the hail.`
+              : `Deliver a focused ${role.topDisc} brief on ${focal} and *${vessel}* so ${capLabel} has leverage on the viewscreen.`;
+          } else if (stage === 2) {
+            task = `Lead your ${role.topDisc} team to prepare a safe stabilization option for ${focal} before the countdown expires.`;
+          } else {
+            task = `Hold your ${role.topDisc} systems at peak load and execute your part of ${capLabel}'s final stabilization sequence on ${focal}!`;
+          }
+          suggestions = [
+            `Execute your assigned ${role.topDisc} task right here in ${loc}`,
+            `Improvisation: test a sharper diagnostic or backup option inside your section`,
+            `Report your findings and recommend next steps up to ${capLabel}`
+          ];
+        }
+        return { captainDecision: capDecisions, task, suggestions };
+      }
+
+      // JUNIOR / LOWER DECKS / ENLISTED / CIVILIAN (Department Head assigns hands-on job!)
+      const captainDecision = inCombat
+        ? `${capLabel}'s voice snaps over the shipwide alert: *"All hands, brace for evasive maneuvers—Tactical, target ${vessel}'s emitters!"*`
+        : stage === 0
+          ? `${capLabel}'s voice echoes over shipwide comms: *"Helm, hold perimeter at safe distance. Keep us out of the ${theme} until senior staff verify that signal."*`
+          : stage === 1
+            ? `${capLabel} announces Yellow Alert from the Bridge and takes the hail from *${vessel}* personally on the viewscreen.`
+            : stage === 2
+              ? `${capLabel} tells senior staff over shipwide priority that *${m?.episode_title || "this mission"}* comes down to stabilizing ${focal} before the clock runs out.`
+              : stage === 3
+                ? `${capLabel} commits the ship to the final stabilization pulse and calls for every deck to hold their line.`
+                : `${capLabel} cancels alert status over shipwide comms and thanks every deck for their shift.`;
+
+      if (stage >= 4 && !inCombat) {
+        return {
+          captainDecision,
+          task: `Run post-shift diagnostics on your station in ${loc} and submit your duty log to ${supLabel}.`,
+          suggestions: [
+            `Finish your post-shift check and file your log with ${supLabel}`,
+            `Head to Counselor's Office / Ten Forward to unwind with your shift partner`,
+            `Ask ${supLabel} if there's follow-up work before the next assignment`
+          ]
+        };
+      }
+
+      const d = role.topDisc;
+      let task = "";
+      if (inCombat) {
+        task = d === "Engineering" ? `Patch the blown EPS junction near ${loc} and keep auxiliary power flowing to shields${focClause}.`
+          : d === "Medicine" ? `Triage any bruised crew on your deck and run emergency med-kit supply lines toward Sickbay${focClause}.`
+          : d === "Security" ? `Lock down deck forcefields, verify bulkhead integrity, and clear corridors around ${loc}${focClause}.`
+          : d === "Conn" ? `Stabilize secondary thruster relays and verify helm backup telemetry from ${loc}${focClause}.`
+          : `Keep local sensor repeaters online in ${loc} and flag shield-phase spikes straight to ${supLabel}${focClause}.`;
+      } else if (stage === 0) {
+        task = d === "Engineering" ? `Run a hands-on diagnostic on the fluctuating EPS junction in ${loc} and isolate any ${theme} feedback${focClause}.`
+          : d === "Medicine" ? `Check local crew bio-monitors and calibrate Deck 8/Sickbay containment filters against ${theme} radiation${focClause}.`
+          : d === "Security" ? `Sweep internal deck panels around ${loc} for unauthorized signal bleed and verify emergency locker seals${focClause}.`
+          : d === "Conn" ? `Verify auxiliary inertial damper and shuttle-beacon calibration inside ${loc} before the ship moves closer${focClause}.`
+          : d === "Command" ? `Log incoming sub-channel traffic, coordinate shift checklists in ${loc}, and flag anomalies for ${supLabel}${focClause}.`
+          : `Trace and filter the local anomalous waveform bypassing your console in ${loc}${focClause}, then send clean numbers to ${supLabel}.`;
+      } else if (stage === 1) {
+        task = d === "Engineering" ? `Inspect the auxiliary deflector coupler on your deck so Main Engineering stays stable while ${capLabel} speaks with *${vessel}*${focClause}.`
+          : d === "Medicine" ? `Run a bio-reference match on the faint life-sign trace coming from ${focal} and send the sheet to ${supLabel}${focClause}.`
+          : d === "Security" ? `Check internal comm encryption and stage a standby damage-control/security kit per ${supLabel}'s orders${focClause}.`
+          : `Clean up the interference masking ${focal} on your local relay${focClause} and forward verified data up to ${supLabel}.`;
+      } else if (stage === 2) {
+        task = d === "Engineering" ? `Physically reroute backup plasma relays near ${loc} to buy ${supLabel} extra containment margin on ${focal}${focClause}.`
+          : d === "Medicine" ? `Prepare emergency decontamination/trauma bays on standby before any rescue beam-in from ${focal}${focClause}.`
+          : `Keep the local containment telemetry buffer locked onto ${focal} during the countdown${focClause} and report drift immediately to ${supLabel}.`;
+      } else {
+        task = d === "Engineering" ? `Hold the manual bypass valve steady in ${loc} so Main Engineering doesn't overload during the final pulse${focClause}!`
+          : `Feed clean lock-on telemetry from ${loc} to ${supLabel} without dropping the signal during the final pulse${focClause}!`;
+      }
+
+      const suggestions = [
+        `Get to work on ${supLabel}'s assigned ${d} job here in ${loc}`,
+        `Dig deeper into the local reading with your shift partner before reporting back`,
+        `Comm ${supLabel} (${supLoc}) with your findings or a careful suggestion`
+      ];
+
+      return { captainDecision, task, suggestions };
     }
 
     function generateShipCrew(playerChar) {
@@ -1933,6 +2199,8 @@
         if (!st.used_story_keys.includes(plot.seed_key)) st.used_story_keys.push(plot.seed_key);
         const coHere = st.crew.find(c => c.location === role.station) || st.crew[0];
         const remote = st.crew.find(c => c.location !== role.station) || st.crew[1] || st.crew[0];
+        const initChain = resolveChainOfCommand(st.character, st.crew);
+        const initOrder = role.isCommanding ? "" : buildRoleTask(st.character, initChain, st.mission, plot, plot.stage || 0, Boolean(st.conflict?.active)).task;
         st.story = {
           location: role.station,
           tension: 2,
@@ -1940,6 +2208,7 @@
           auto_roll: true,
           clues: [],
           plot,
+          current_order: initOrder,
           last_speaker_key: coHere.roleKey,
           secondary_speaker_key: remote.roleKey,
           history: []
@@ -1950,6 +2219,14 @@
         }
         if (typeof st.story.auto_roll !== "boolean") st.story.auto_roll = true;
         if (!Array.isArray(st.story.history)) st.story.history = [];
+        if (typeof st.story.current_order !== "string") {
+          if (role.isCommanding) {
+            st.story.current_order = "";
+          } else {
+            const chain = resolveChainOfCommand(st.character, st.crew);
+            st.story.current_order = buildRoleTask(st.character, chain, st.mission, st.story.plot, st.story.plot?.stage || 0, Boolean(st.conflict?.active)).task;
+          }
+        }
         if (!st.story.last_speaker_key) {
           const here = st.crew.find(c => c.location === st.story.location) || st.crew[0];
           st.story.last_speaker_key = here.roleKey;
@@ -1958,39 +2235,65 @@
     }
 
     function buildColdOpenScene(ch, sh, mis, crew, storyOut, usedKeys = []) {
-      const role = getRoleProfile(ch);
+      const chain = resolveChainOfCommand(ch, crew);
+      const role = chain.role;
       const plot = generateProceduralStoryline(mis, sh, ch, usedKeys);
       const playerLoc = role.station;
       const locInfo = getLocationInfo(playerLoc);
+      const taskInfo = buildRoleTask(ch, chain, mis, plot, 0, false);
 
-      const coHere = crew.find(c => c.location === playerLoc) || crew[crew.length - 1];
+      const coHere = (role.tier === "junior"
+        ? (chain.peer || crew.find(c => c.roleKey !== "captain" && c.location === playerLoc) || crew.find(c => c.roleKey !== "captain"))
+        : crew.find(c => c.location === playerLoc)) || crew[crew.length - 1];
       coHere.location = playerLoc;
       coHere.status = `Working beside you in ${playerLoc}`;
 
-      const co = crew.find(c => c.roleKey === "captain");
-      const remoteOfficer = (!role.isCommanding && co && co.location !== playerLoc)
-        ? co
-        : (crew.find(c => c.location !== playerLoc) || crew[0]);
+      const capNpc = chain.captain;
+      const supNpc = chain.supervisor;
 
       const p1 = `**ACT I, SCENE 1 — "${mis.episode_title.toUpperCase()}"**\n*Stardate ${mis.stardate} | Sector ${plot.sector} | Your Location: **${playerLoc}** (${locInfo.deck}) aboard ${sh.name}*\n\n${locInfo.sensory} *${sh.name}* has just dropped out of warp along the perimeter of the **${mis.theme}** under *${mis.mission_type}* orders: *${mis.mission_prompt}*.`;
 
-      const p2 = `Right beside you in **${playerLoc}**, **${coHere.rank} ${coHere.name}** (${coHere.species} ${coHere.role}) freezes over an active LCARS display as an anomalous trace bypasses primary filters: *"${role.salutation}, look at our local readout—we're picking up ${plot.signal_detail}!"*`;
+      let p2 = "";
+      let p3 = "";
+      let closingLine = "";
+      let secondaryKey = "";
 
-      const remLocInfo = getLocationInfo(remoteOfficer.location);
-      remoteOfficer.status = `Tracking ${mis.theme} from ${remoteOfficer.location}`;
-      const p3 = `Meanwhile, ${remoteOfficer.location === playerLoc ? "across the deck" : `decks away in **${remoteOfficer.location}** (${remLocInfo.deck})`}, **${remoteOfficer.rank} ${remoteOfficer.name}** watches external sensors flare with a second, shadowed contact lurking near the edge of the **${mis.theme}**. A heartbeat later, ${remoteOfficer.location === playerLoc ? `${remoteOfficer.name} turns toward you` : `your combadge chirps as ${remoteOfficer.name}'s voice patches straight down from **${remoteOfficer.location}**`}:\n\n*"${role.salutation}, ${remoteOfficer.location} here—interference around the ${mis.theme} is spiking fast, and I'm reading a vessel shadow on the outer perimeter. Give me your assessment from ${playerLoc}: do we focus on decoding that anomalous signal right now, or lock down defensive systems first?"*`;
-
-      const reactions = [
-        `"Stay with me on this console, ${coHere.name}—let's trace and decode that signal right here in ${playerLoc}."`,
-        `Tap combadge to ${remoteOfficer.rank} ${remoteOfficer.name} in ${remoteOfficer.location}: "Raise Yellow Alert and keep eyes on that perimeter shadow while we analyze the signal."`,
-        `Take the turbolift to ${remoteOfficer.location} to coordinate with ${remoteOfficer.rank} ${remoteOfficer.name} in person.`
-      ];
+      if (role.tier === "command") {
+        const remoteOfficer = crew.find(c => c.location !== playerLoc) || crew[0];
+        const remLocInfo = getLocationInfo(remoteOfficer.location);
+        remoteOfficer.status = `Tracking ${mis.theme} from ${remoteOfficer.location}`;
+        secondaryKey = remoteOfficer.roleKey;
+        p2 = `Right beside you on the **${playerLoc}**, **${coHere.rank} ${coHere.name}** (${coHere.species} ${coHere.role}) freezes over an active LCARS display as an anomalous trace bypasses primary filters: *"${role.salutation}, look at our local readout—we're picking up ${plot.signal_detail}!"*`;
+        p3 = `Meanwhile, ${remoteOfficer.location === playerLoc ? "across the deck" : `decks away in **${remoteOfficer.location}** (${remLocInfo.deck})`}, **${remoteOfficer.rank} ${remoteOfficer.name}** watches external sensors flare with a second, shadowed contact lurking near the edge of the **${mis.theme}**. A heartbeat later, ${remoteOfficer.location === playerLoc ? `${remoteOfficer.name} turns toward you` : `your combadge chirps as ${remoteOfficer.name}'s voice patches straight up from **${remoteOfficer.location}**`}:\n\n*"${role.salutation}, ${remoteOfficer.location} here—interference around the ${mis.theme} is spiking fast, and I'm reading a vessel shadow on the outer perimeter. Do we focus on decoding that anomalous signal right now, or lock down defensive systems first?"*`;
+        closingLine = `**Your command from ${playerLoc}, ${role.salutation}?**`;
+      } else if (role.tier === "senior_staff") {
+        const capLabel = capNpc ? `${capNpc.rank} ${capNpc.name}` : "the Captain";
+        const capLoc = capNpc ? capNpc.location : "Main Bridge";
+        const capSame = Boolean(capNpc && capNpc.location === playerLoc);
+        if (capNpc) capNpc.status = `Commanding perimeter response (${capLoc})`;
+        secondaryKey = capNpc?.roleKey || coHere.roleKey;
+        p2 = `Right beside you in **${playerLoc}**, **${coHere.rank} ${coHere.name}** (${coHere.species} ${coHere.role}) flags a sharp spike bypassing primary filters: *"${role.salutation}, look at this—we're picking up ${plot.signal_detail}!"*`;
+        p3 = `${capSame ? `Across the **${playerLoc}**` : `Up on the **${capLoc}** (Deck 1)`}, **${capLabel}** makes the ship-wide call: ${taskInfo.captainDecision}\n\n${capSame ? `Turning straight toward your station` : `Your console chirps with **${capLabel}**'s direct channel from **${capLoc}**`}: *"${role.salutation}, I'm holding shipwide posture here on the Bridge. Your assignment: **${taskInfo.task}**"*`;
+        closingLine = `**Assigned Task (${capLabel}):** *${taskInfo.task}*\n**How do you execute your department's job from ${playerLoc}, ${role.salutation}?**`;
+      } else {
+        const capLabel = capNpc ? `${capNpc.rank} ${capNpc.name}` : "the Captain";
+        const supLabel = supNpc ? `${supNpc.rank} ${supNpc.name}` : "your Department Head";
+        const supLoc = supNpc ? supNpc.location : "Main Engineering";
+        const supSame = Boolean(supNpc && supNpc.location === playerLoc);
+        if (capNpc) capNpc.status = `Directing ship posture on Main Bridge`;
+        if (supNpc) supNpc.status = `Assigning ${role.topDisc} crew tasks (${supLoc})`;
+        secondaryKey = supNpc?.roleKey || capNpc?.roleKey || coHere.roleKey;
+        p2 = `Right beside you on **${playerLoc}**, your shift partner **${coHere.rank} ${coHere.name}** (${coHere.species} ${coHere.role}) taps the blinking amber panel: *"Uh—${role.salutation}, are you seeing this? We're picking up ${plot.signal_detail} right through our local relay!"*`;
+        p3 = `Seconds later, the shipwide intercom chimes as **${capLabel}** issues orders from the Main Bridge: ${taskInfo.captainDecision}\n\nImmediately after, ${supSame ? `your department head **${supLabel}** strides over in **${playerLoc}**` : `your combadge chirps—it's your department head **${supLabel}** calling down from **${supLoc}**`}: *"${role.salutation}, the Bridge has the big picture. Here's what I need from you right now: **${taskInfo.task}**"*`;
+        closingLine = `**Assigned Task (${supLabel}):** *${taskInfo.task}*\n**How do you tackle your assignment from ${playerLoc}, ${role.salutation}?**`;
+      }
 
       if (storyOut) {
         storyOut.location = playerLoc;
         storyOut.plot = plot;
+        storyOut.current_order = taskInfo.task || "";
         storyOut.last_speaker_key = coHere.roleKey;
-        storyOut.secondary_speaker_key = remoteOfficer.roleKey;
+        storyOut.secondary_speaker_key = secondaryKey;
       }
 
       return {
@@ -1998,8 +2301,8 @@
         sender: "antigravity",
         sender_label: "ANTIGRAVITY // PROCEDURAL EPISODE DIRECTOR",
         timestamp: nowIso(),
-        content: [p1, p2, p3, `**How do you respond from ${playerLoc}, ${role.salutation}?**`].join("\n\n"),
-        suggestions: reactions
+        content: [p1, p2, p3, closingLine].join("\n\n"),
+        suggestions: taskInfo.suggestions
       };
     }
 
@@ -2306,7 +2609,10 @@
     function synthesizeHoloGMReply(playerText, isRollInterpret = false, isContinueBeat = false, precomputed = null) {
       const st = App.state, ch = st.character, sh = st.ship, m = st.mission, exp = st.experience;
       ensureLivingStoryState(st);
-      const role = getRoleProfile(ch);
+      const chain = resolveChainOfCommand(ch, st.crew);
+      const role = chain.role;
+      const capNpc = chain.captain;
+      const supNpc = chain.supervisor;
       const story = st.story;
       const plot = story.plot;
       const crew = st.crew;
@@ -2397,7 +2703,7 @@
 
       if (isContinueBeat) {
         yourScene = `${sensorySnippet}\n\nFrom your post in **${story.location}**, you keep a steady hand on your station's controls, tracking how every department aboard *${sh.name}* responds to the evolving pressure around the **${m.theme}**.`;
-        npc1Response = `${npc1SameRoom ? `Across the console in **${story.location}**, **${npc1.rank} ${npc1.name}** glances over at you:` : `Over the open inter-ship line from **${npc1.location}**, **${npc1.rank} ${npc1.name}** reports in:`} *"${role.salutation}, telemetry from ${plot.focal_source} is shifting rapidly—we won't have long before we're forced to commit!"*`;
+        npc1Response = `${npc1SameRoom ? `Across the console in **${story.location}**, **${npc1.rank} ${npc1.name}** glances over at you:` : `Over the open inter-ship line from **${npc1.location}**, **${npc1.rank} ${npc1.name}** reports in:`} *"${role.salutation}, telemetry from ${plot.focal_source} is shifting rapidly—${role.isCommanding ? "we won't have long before we're forced to commit!" : "stay sharp on your station while Command coordinates our next move!"}"*`;
       } else if (parsed.isQuestion && !parsed.needsRoll) {
         const qClean = parsed.raw.replace(/^["“]|["”]$/g, "");
         yourScene = `${sensorySnippet}\n\n${npc1SameRoom ? `Turning directly to **${npc1.rank} ${npc1.name}** beside you in **${story.location}**` : `Opening a direct comm channel from **${story.location}** to **${npc1.rank} ${npc1.name}** over in **${npc1.location}**`}, you ask: *"${qClean}"*`;
@@ -2408,15 +2714,44 @@
         npc1.status = `Sharing telemetry (${npc1.location})`;
       } else {
         yourScene = `${sensorySnippet}\n\nFrom **${story.location}**, you ${parsed.moveSummary}.`;
-        const stanceLead = parsed.isRefusal
-          ? `catches your countermand without missing a beat: *"Copy that, ${role.salutation}—belaying the previous vector and locking onto your lead."*`
-          : parsed.isAgreement
-          ? `nods sharply in confirmation: *"On it, ${role.salutation}—synchronizing controls with you now!"*`
-          : `coordinates immediately with your console inputs: *"Reading your adjustments from ${story.location}, ${role.salutation}—matching phase now!"*`;
+        const isSuperior = Boolean((capNpc && npc1.name === capNpc.name) || (supNpc && npc1.name === supNpc.name));
+        let stanceLead = "";
+        if (role.tier === "command") {
+          stanceLead = parsed.isRefusal
+            ? `catches your countermand without missing a beat: *"Copy that, ${role.salutation}—belaying the previous vector and locking onto your lead."*`
+            : parsed.isAgreement
+            ? `nods sharply in confirmation: *"On it, ${role.salutation}—synchronizing controls with you now!"*`
+            : `coordinates immediately with your console inputs: *"Reading your adjustments from ${story.location}, ${role.salutation}—matching phase now!"*`;
+        } else if (role.tier === "senior_staff") {
+          if (capNpc && npc1.name === capNpc.name) {
+            stanceLead = parsed.isRefusal
+              ? (rollPassed
+                  ? `studies your telemetry sharply before nodding: *"Fair point, ${role.salutation}—I'm adjusting shipwide posture based on your department's call. Execute your side of it."*`
+                  : `frowns across the link: *"Noted, ${role.salutation}, but I make the shipwide call here. Hold to your department's task unless you bring me verified proof."*`)
+              : `acknowledges from the command center: *"Good work, ${role.salutation}. Keep your department on it and feed live updates to the Bridge."*`;
+          } else {
+            stanceLead = `syncs with your department directive: *"Reading you, ${role.salutation}—aligning station parameters with ${story.location} now."*`;
+          }
+        } else {
+          // junior / lower decks / enlisted / civilian
+          if (isSuperior && parsed.isRefusal) {
+            stanceLead = rollPassed
+              ? `pauses mid-order as your diagnostic hits their board: *"Hold on—your readout actually checks out, ${role.salutation}. Good catch. Keep eyes on it while I escalate this up to ${capNpc && npc1.name !== capNpc.name ? `${capNpc.rank} ${capNpc.name}` : "the Bridge"}."*`
+              : `cuts in briskly: *"Hold on, ${role.salutation}—the Bridge sets shipwide orders. Stick to your assigned task unless you have hard data to back that up!"*`;
+          } else if (isSuperior) {
+            stanceLead = rollPassed
+              ? `checks your live feed with clear approval: *"Solid work, ${role.salutation}—that's exactly what we needed from ${story.location}. Keep feeding telemetry up the chain."*`
+              : `tracks your stalled console reading: *"Stay with it, ${role.salutation}—the Bridge is counting on your section to hold that line."*`;
+          } else {
+            stanceLead = `hustles alongside your adjustment: *"With you, ${role.salutation}—syncing my panel to yours before ${supNpc ? supNpc.name : "Command"} pings us again!"*`;
+          }
+        }
 
         if (rollPassed) {
           npc1.status = `Active on ${parsed.disc} task (${npc1.location})`;
-          npc1Response = `${commBridgePhrase} ${stanceLead} ${npc1SameRoom ? "Working shoulder-to-shoulder at the station" : `Linking ${npc1.location} and ${story.location} in a seamless cross-deck relay`}, the indicators lock into crisp emerald alignment—your maneuver succeeds cleanly!`;
+          npc1Response = role.tier === "command"
+            ? `${commBridgePhrase} ${stanceLead} ${npc1SameRoom ? "Working shoulder-to-shoulder at the station" : `Linking ${npc1.location} and ${story.location} in a seamless cross-deck relay`}, the indicators lock into crisp emerald alignment—your maneuver succeeds cleanly!`
+            : `${commBridgePhrase} ${stanceLead} ${npc1SameRoom ? "Working shoulder-to-shoulder at the console" : `Routing your feed cleanly between ${story.location} and ${npc1.location}`}, the local diagnostics swing into emerald alignment!`;
         } else {
           story.tension = Math.min(5, story.tension + 1);
           npc1.status = `Stabilizing ${parsed.disc} surge (${npc1.location})`;
@@ -2447,98 +2782,173 @@
         ? `Across **${story.location}**, from **${povNPC.rank} ${povNPC.name}**'s vantage point`
         : `Meanwhile, ${povLocInfo.deck} away in **${povNPC.location}**, from **${povNPC.rank} ${povNPC.name}**'s perspective`;
 
-      if (st.conflict.active) {
-        if (st.conflict.status === "victory" || st.conflict.enemy_hits >= st.conflict.enemy_max_hits) {
+      if (role.isCommanding) {
+        story.current_order = "";
+        if (st.conflict.active) {
+          if (st.conflict.status === "victory" || st.conflict.enemy_hits >= st.conflict.enemy_max_hits) {
+            st.conflict.active = false;
+            exp.alert_condition = "yellow";
+            povNPC.status = `Confirming ${plot.counterpart_vessel} stand-down (${povNPC.location})`;
+            cutawayPOV = `${cutawayHeader}, tactical displays light up as disabling strikes knock **${plot.counterpart_vessel}**'s weapon emitters offline. Across the void on *${plot.counterpart_vessel}*'s smoke-hazed command deck, **${plot.counterpart_name}** orders their helm to kill thrusters and broadcast a cease-fire carrier.`;
+            convergenceToPlayer = `${povSameRoom ? `**${povNPC.name}** turns directly to you:` : `A priority chime sounds in **${story.location}** as **${povNPC.rank} ${povNPC.name}** patches in from **${povNPC.location}**:`} *"${role.salutation}, *${plot.counterpart_vessel}* has powered down weapons! **${plot.counterpart_name}** is open to talk—and we finally have an unobstructed window toward ${plot.focal_source}!"*`;
+            suggestions = [
+              `"Open a direct channel to ${plot.counterpart_name}—offer repair assistance and coordinate on ${plot.focal_source.replace(/\*/g, "")}."`,
+              `Focus everything from ${story.location} on stabilizing ${plot.stake_summary}.`,
+              povSameRoom ? `Check ship damage systems with ${povNPC.name}.` : `Take the turbolift to ${povNPC.location} to join ${povNPC.rank} ${povNPC.name} in person.`
+            ];
+          } else {
+            povNPC.status = `Tracking ${plot.counterpart_vessel} fire (${povNPC.location})`;
+            cutawayPOV = `${cutawayHeader} (${povLocInfo.sensory.split(",")[0].toLowerCase()}), **${povNPC.name}** watches *${plot.counterpart_vessel}* bank hard around the **${m.theme}** (${st.conflict.enemy_hits}/${st.conflict.enemy_max_hits} enemy hits; *${sh.name}* Hull ${sh.hits}/${sh.max_hits}) and unleash a salvo that sends a tremor through every deckplate aboard *${sh.name}*!`;
+            convergenceToPlayer = `You feel that exact deck tremor reverberate beneath your boots in **${story.location}** as ${povSameRoom ? `**${povNPC.name}** calls out across the room` : `**${povNPC.rank} ${povNPC.name}** hails you urgently from **${povNPC.location}**`}: *"${role.salutation}, their aft shields are dipping to 44%, but another direct exchange could overload our emitters! Do we target their propulsion, jam their sensors, or hail ${plot.counterpart_name} under fire?"*`;
+            suggestions = [
+              `"Target a precision disabling shot at their propulsion—keep ${plot.focal_source.replace(/\*/g, "")} out of the crossfire!"`,
+              `"Modulate our deflector from ${story.location} to blind *${plot.counterpart_vessel}*'s targeting sensors!"`,
+              `"Hail ${plot.counterpart_name} mid-maneuver—convince them this fight will doom ${plot.stake_summary}!"`
+            ];
+          }
+        } else if (plot.stage === 0) {
+          povNPC.status = `Watching perimeter contact (${povNPC.location})`;
+          cutawayPOV = `${cutawayHeader}, the shadows along the outer edge of the **${m.theme}** begin to coalesce into a distinct warp-wake silhouette while power readings from your console ripple across the ship's internal grid.`;
+          convergenceToPlayer = `${povSameRoom ? `**${povNPC.name}** steps closer to your station:` : `Your combadge chirps in **${story.location}** with **${povNPC.rank} ${povNPC.name}** calling from **${povNPC.location}**:`} *"${role.salutation}, whatever signal you're looking at in ${story.location} just doubled in amplitude, and that perimeter shadow is moving closer. What's our move?"*`;
+          suggestions = [
+            `"Lock onto the signal right here in ${story.location} with ${npc1.name} and trace its exact source!"`,
+            povSameRoom ? `"Raise Yellow Alert, ${povNPC.name}, while I decode the carrier wave."` : `Tap combadge to ${povNPC.name} in ${povNPC.location}: "Go to Yellow Alert while we isolate this signal!"`,
+            !povSameRoom ? `Take the turbolift to ${povNPC.location} to review ${povNPC.name}'s perimeter readings firsthand.` : `Head to Astrometrics & Science Lab for deeper sensor resolution.`
+          ];
+        } else if (plot.stage === 1) {
+          const clue1 = `Source Identified: ${plot.focal_source.replace(/\*/g, "")} (${plot.stake_summary})`;
+          if (!story.clues.includes(clue1)) story.clues.push(clue1);
+          if (exp.alert_condition === "green") { exp.alert_condition = "yellow"; stateChanges.push(`⚠️ **Auto-Alert:** Approaching vessel triggered **YELLOW ALERT**.`); }
+          povNPC.status = `Handling hail from ${plot.counterpart_vessel} (${povNPC.location})`;
+
+          cutawayPOV = `${cutawayHeader}, the sensor haze parts to reveal **${plot.focal_source}**—holding **${plot.stake_summary}**! At that very instant, **${plot.counterpart_vessel}** surges out of the distortion. On **${povNPC.location}**'s comm pickup, **${plot.counterpart_name}** (${plot.counterpart_role}) transmits an urgent warning across all bands: *"Starfleet vessel ${sh.name}, cease your active scans of the ${m.theme} at once! You are unsealing something that cannot be contained!"*`;
+          convergenceToPlayer = `Routing that live audio-visual feed straight into **${story.location}**, ${povSameRoom ? `**${povNPC.name}** mutes the outgoing mic and faces you` : `**${povNPC.rank} ${povNPC.name}** speaks to you over the inter-deck link from **${povNPC.location}**`}: *"${role.salutation}, you heard ${plot.counterpart_name}—they're trying to scare us off, yet your telemetry proves **${plot.stake_summary}** are in jeopardy inside ${plot.focal_source}. How do you want to handle ${plot.counterpart_name}?"*`;
+          suggestions = [
+            `"Patch me through from ${story.location} to ${plot.counterpart_name}—tell them we know about ${plot.stake_summary} and offer joint Starfleet assistance."`,
+            `"${povNPC.name}, keep ${plot.counterpart_name} talking from ${povNPC.location} while ${npc1.name} and I run a covert stabilization scan!"`,
+            !povSameRoom ? `Take the turbolift to ${povNPC.location} to confront ${plot.counterpart_name} face-to-viewscreen.` : `Scan *${plot.counterpart_vessel}*'s hull for hidden damage or cargo.`
+          ];
+        } else if (plot.stage === 2) {
+          story.tension = Math.max(3, story.tension);
+          const clue2 = `Act II Revelation: ${plot.secret_truth}`;
+          if (!story.clues.includes(clue2)) story.clues.push(clue2);
+          povNPC.status = `Calculating ${m.theme} collapse window (${povNPC.location})`;
+
+          cutawayPOV = `Out across the shimmering boundary aboard *${plot.counterpart_vessel}*, **${plot.counterpart_name}** hesitates as *${sh.name}*'s telemetry pierces their screen—revealing the deeper truth they've been guarding: **${plot.secret_truth}**!\n\n${cutawayHeader}, **${povNPC.rank} ${povNPC.name}** cross-checks the containment decay curves and goes pale as a countdown clock begins ticking down on the master board.`;
+          convergenceToPlayer = `That countdown flashes simultaneously onto your console in **${story.location}**. ${povSameRoom ? `**${povNPC.name}** steps urgently to your side:` : `Over the priority link from **${povNPC.location}**, **${povNPC.rank} ${povNPC.name}**'s voice is tight:`} *"${role.salutation}, here is our dilemma: **${plot.dilemma_core}**. What are your instructions—and where do you need the crew positioned?"*`;
+          suggestions = [
+            `"Hail ${plot.counterpart_name} openly—share our telemetry and propose lowering forward shields together to save ${plot.stake_summary}!"`,
+            `"${npc1.name}, work with me here in ${story.location} to engineer a narrow harmonic window so we don't drop shields completely!"`,
+            `Head to Transporter Room 1 / Shuttlebay 1 to lead a personal rescue insertion toward ${plot.focal_source.replace(/\*/g, "")}!`
+          ];
+        } else if (plot.stage === 3) {
+          story.tension = Math.min(5, Math.max(4, story.tension));
+          povNPC.status = `Bracing against 118% emitter load (${povNPC.location})`;
+          const counterpartPOV = plot.counterpart_trust > 0
+            ? `Across the void on *${plot.counterpart_vessel}*, **${plot.counterpart_name}** overrides their own tactical officer and swings *${plot.counterpart_vessel}* into formation beside *${sh.name}*: *"Matching your phase envelope, ${role.salutation}—we'll hold the outer shear for sixty seconds!"*`
+            : `Across the void on *${plot.counterpart_vessel}*, **${plot.counterpart_name}** grips their command rail as disruptor coils hum hot: *"Last warning, ${sh.name}! Your beam is destabilizing the entire ${m.theme}—abort in thirty seconds or we open fire!"*`;
+
+          cutawayPOV = `${counterpartPOV}\n\n${cutawayHeader}, consoles flicker under violent gravimetric shear as **${povNPC.rank} ${povNPC.name}** fights to keep primary emitters online at 118% thermal capacity!`;
+          convergenceToPlayer = `In **${story.location}**, the deck shudders beneath your feet and emergency lighting flares amber. ${npc1SameRoom ? `Beside you, **${npc1.name}** shouts over the hum:` : `Over the comm from **${npc1.location}**, **${npc1.name}** shouts:`} *"${role.salutation}, we are seconds from the tipping point on **${plot.focal_source}**—give us one decisive push to bring this home!"*`;
+          suggestions = [
+            `"Channel reserve warp power into the array and lock the final stabilization sequence from ${story.location} NOW!"`,
+            `"Synchronize transporters and tractor emitters across ${story.location} and ${povNPC.location}—pull ${plot.stake_summary} clear on my mark!"`,
+            plot.counterpart_trust <= 0 ? `"Transmit raw life-sign proof directly to ${plot.counterpart_name}'s bridge so they hold their fire!"` : `"Execute synchronized pulse with ${plot.counterpart_name}'s vessel—ENGAGE!"`
+          ];
+        } else {
+          if (plot.stage >= 5 && NLP_RX.nextEpisode.test(low)) {
+            return prepareNextProceduralEpisode(st);
+          }
+
+          story.tension = 1;
+          exp.alert_condition = "green";
+          st.conflict.active = false;
+          m.current_act = 3;
+          m.acts["3"].scenes = [true, true, true, true, true];
+          stateChanges.push(`🌟 **EPISODE RESOLVED:** All Act III Mission Deltas fulfilled — Condition Green!`);
+          povNPC.status = `Coordinating post-mission wrap (${povNPC.location})`;
+
+          cutawayPOV = `Outside *${sh.name}*, a brilliant wave of harmonic light ripples harmlessly across Sector ${plot.sector} as the turbulence around the **${m.theme}** stills—leaving **${plot.stake_summary}** safe and stable!\n\n${cutawayHeader}, cheers and relieved sighs break out across **${povNPC.location}** as **${povNPC.rank} ${povNPC.name}** logs all systems returning to Condition Green. ${plot.counterpart_trust >= 0 ? `Over subspace from *${plot.counterpart_vessel}*, **${plot.counterpart_name}** offers a respectful salute: *"Starfleet earned a lasting ally in Sector ${plot.sector} today, ${role.salutation}."*` : `Outmaneuvered cleanly, *${plot.counterpart_vessel}* breaks orbit and slips away into warp.`}`;
+          convergenceToPlayer = `Back in **${story.location}**, the console glow softens to tranquil blue-gold. ${npc1SameRoom ? `**${npc1.rank} ${npc1.name}** leans back beside you with a tired, proud grin:` : `**${npc1.rank} ${npc1.name}** smiles warmly over the monitor from **${npc1.location}**:`} *"One for the Starfleet logs, ${role.salutation}. Want to meet the crew in **Counselor's Office / Ten Forward** to celebrate, record your Closing Log, or plot course for **our next episode**?"*`;
+          suggestions = [
+            `Head to Counselor's Office / Ten Forward to debrief and celebrate with the crew.`,
+            `"Plot course and warp out for our next episode!" (Generates a brand-new procedural storyline)`,
+            `"Run one last curiosity scan on ${plot.focal_source.replace(/\*/g, "")} before we depart."`
+          ];
+        }
+      } else {
+        // NON-COMMANDING: senior_staff (tasked by Captain) & junior/lower-decks (Captain sets ship posture; Dept Head assigns hands-on task)
+        if (!st.conflict.active && plot.stage >= 5 && NLP_RX.nextEpisode.test(low)) {
+          return prepareNextProceduralEpisode(st);
+        }
+        const taskInfo = buildRoleTask(ch, chain, m, plot, plot.stage, Boolean(st.conflict.active));
+        const capLabel = capNpc ? `${capNpc.rank} ${capNpc.name}` : "the Captain";
+        const supLabel = supNpc ? `${supNpc.rank} ${supNpc.name}` : capLabel;
+        const supSameRoom = Boolean(supNpc && supNpc.location === story.location);
+        const capIsSup = Boolean(capNpc && supNpc && capNpc.name === supNpc.name);
+
+        if (st.conflict.active && (st.conflict.status === "victory" || st.conflict.enemy_hits >= st.conflict.enemy_max_hits)) {
           st.conflict.active = false;
           exp.alert_condition = "yellow";
           povNPC.status = `Confirming ${plot.counterpart_vessel} stand-down (${povNPC.location})`;
-          cutawayPOV = `${cutawayHeader}, tactical displays light up as disabling strikes knock **${plot.counterpart_vessel}**'s weapon emitters offline. Across the void on *${plot.counterpart_vessel}*'s smoke-hazed command deck, **${plot.counterpart_name}** orders their helm to kill thrusters and broadcast a cease-fire carrier.`;
-          convergenceToPlayer = `${povSameRoom ? `**${povNPC.name}** turns directly to you:` : `A priority chime sounds in **${story.location}** as **${povNPC.rank} ${povNPC.name}** patches in from **${povNPC.location}**:`} *"${role.salutation}, *${plot.counterpart_vessel}* has powered down weapons! **${plot.counterpart_name}** is open to talk—and we finally have an unobstructed window toward ${plot.focal_source}!"*`;
-          suggestions = [
-            `"Open a direct channel to ${plot.counterpart_name}—offer repair assistance and coordinate on ${plot.focal_source.replace(/\*/g, "")}."`,
-            `Focus everything from ${story.location} on stabilizing ${plot.stake_summary}.`,
-            povSameRoom ? `Check ship damage systems with ${povNPC.name}.` : `Take the turbolift to ${povNPC.location} to join ${povNPC.rank} ${povNPC.name} in person.`
-          ];
-        } else {
+          const vicTask = buildRoleTask(ch, chain, m, plot, plot.stage, false);
+          story.current_order = vicTask.task;
+          cutawayPOV = `${cutawayHeader}, tactical displays light up as **${capLabel}** orders disabling fire that knocks *${plot.counterpart_vessel}*'s weapon emitters offline. On *${plot.counterpart_vessel}*'s bridge, **${plot.counterpart_name}** kills thrusters and opens a cease-fire carrier while **${capLabel}** answers the hail from the Main Bridge.`;
+          convergenceToPlayer = `${supSameRoom ? `Beside you in **${story.location}**, **${supLabel}**` : `Over the comm from **${supNpc?.location || "the Bridge"}**, **${supLabel}**`} assigns your post-engagement job: *"Ceasefire holds, ${role.salutation}! ${capLabel} is talking to ${plot.counterpart_name}. New task: **${vicTask.task}**"*`;
+          suggestions = vicTask.suggestions;
+        } else if (st.conflict.active) {
           povNPC.status = `Tracking ${plot.counterpart_vessel} fire (${povNPC.location})`;
-          cutawayPOV = `${cutawayHeader} (${povLocInfo.sensory.split(",")[0].toLowerCase()}), **${povNPC.name}** watches *${plot.counterpart_vessel}* bank hard around the **${m.theme}** (${st.conflict.enemy_hits}/${st.conflict.enemy_max_hits} enemy hits; *${sh.name}* Hull ${sh.hits}/${sh.max_hits}) and unleash a salvo that sends a tremor through every deckplate aboard *${sh.name}*!`;
-          convergenceToPlayer = `You feel that exact deck tremor reverberate beneath your boots in **${story.location}** as ${povSameRoom ? `**${povNPC.name}** calls out across the room` : `**${povNPC.rank} ${povNPC.name}** hails you urgently from **${povNPC.location}**`}: *"${role.salutation}, their aft shields are dipping to 44%, but another direct exchange could overload our emitters! Do we target their propulsion, jam their sensors, or hail ${plot.counterpart_name} under fire?"*`;
-          suggestions = [
-            `"Target a precision disabling shot at their propulsion—keep ${plot.focal_source.replace(/\*/g, "")} out of the crossfire!"`,
-            `"Modulate our deflector from ${story.location} to blind *${plot.counterpart_vessel}*'s targeting sensors!"`,
-            `"Hail ${plot.counterpart_name} mid-maneuver—convince them this fight will doom ${plot.stake_summary}!"`
-          ];
+          story.current_order = taskInfo.task;
+          cutawayPOV = `${cutawayHeader} (${povLocInfo.sensory.split(",")[0].toLowerCase()}), **${povNPC.name}** tracks *${plot.counterpart_vessel}* banking around the **${m.theme}** (${st.conflict.enemy_hits}/${st.conflict.enemy_max_hits} enemy hits; *${sh.name}* Hull ${sh.hits}/${sh.max_hits}) as **${capLabel}** barks orders to hold evasive formation and target their emitters!`;
+          convergenceToPlayer = `A deck tremor slams through **${story.location}**! ${capIsSup ? `From the Main Bridge, **${capLabel}** hails your station:` : `Over the shipwide alert, ${taskInfo.captainDecision} Right behind that, **${supLabel}** ${supSameRoom ? `calls across **${story.location}**` : `barks over your combadge from **${supNpc?.location || "their department"}**`}:`} *"${role.salutation}, move! **${taskInfo.task}**"*`;
+          suggestions = taskInfo.suggestions;
+        } else if (plot.stage === 0) {
+          povNPC.status = `Watching perimeter contact (${povNPC.location})`;
+          story.current_order = taskInfo.task;
+          cutawayPOV = `${cutawayHeader}, the shadows along the outer edge of the **${m.theme}** resolve into a warp-wake silhouette. On the Bridge, ${taskInfo.captainDecision}`;
+          convergenceToPlayer = `${capIsSup ? `**${capLabel}** turns straight to your channel:` : `Your combadge chirps from **${supNpc?.location || "your department"}**—**${supLabel}** passing down your orders:`} *"${role.salutation}, Bridge has the perimeter call. Here's your assignment: **${taskInfo.task}**"*`;
+          suggestions = taskInfo.suggestions;
+        } else if (plot.stage === 1) {
+          const clue1 = `Source Identified: ${plot.focal_source.replace(/\*/g, "")} (${plot.stake_summary})`;
+          if (!story.clues.includes(clue1)) story.clues.push(clue1);
+          if (exp.alert_condition === "green") { exp.alert_condition = "yellow"; stateChanges.push(`⚠️ **Auto-Alert:** Approaching vessel triggered **YELLOW ALERT**.`); }
+          povNPC.status = `Handling hail from ${plot.counterpart_vessel} (${povNPC.location})`;
+          story.current_order = taskInfo.task;
+          cutawayPOV = `${cutawayHeader}, the haze parts around **${plot.focal_source}**—holding **${plot.stake_summary}**—just as **${plot.counterpart_vessel}** surges out of the distortion. **${plot.counterpart_name}** warns *${sh.name}* off, and **${capLabel}** steps forward on the Main Bridge viewscreen: ${taskInfo.captainDecision}`;
+          convergenceToPlayer = `${supSameRoom ? `**${supLabel}** taps your console in **${story.location}**:` : `**${supLabel}** patches straight down from **${supNpc?.location || "your department"}**:`} *"${role.salutation}, ${capLabel} is handling ${plot.counterpart_name} on the viewscreen. Your job: **${taskInfo.task}**"*`;
+          suggestions = taskInfo.suggestions;
+        } else if (plot.stage === 2) {
+          story.tension = Math.max(3, story.tension);
+          const clue2 = `Act II Revelation: ${plot.secret_truth}`;
+          if (!story.clues.includes(clue2)) story.clues.push(clue2);
+          povNPC.status = `Calculating ${m.theme} collapse window (${povNPC.location})`;
+          story.current_order = taskInfo.task;
+          cutawayPOV = `Aboard *${plot.counterpart_vessel}*, **${plot.counterpart_name}** hesitates as *${sh.name}*'s scans expose the truth: **${plot.secret_truth}**!\n\n${cutawayHeader}, a countdown flashes across the ship's boards. On the Bridge, ${taskInfo.captainDecision}`;
+          convergenceToPlayer = `That alert pulses onto your console in **${story.location}**. ${supSameRoom ? `**${supLabel}** looks sharply at you:` : `**${supLabel}** hails urgently from **${supNpc?.location || "your department"}**:`} *"${role.salutation}, here's the crisis—**${plot.dilemma_core}**. Bridge set our strategy; your job is: **${taskInfo.task}**"*`;
+          suggestions = taskInfo.suggestions;
+        } else if (plot.stage === 3) {
+          story.tension = Math.min(5, Math.max(4, story.tension));
+          povNPC.status = `Bracing against 118% emitter load (${povNPC.location})`;
+          story.current_order = taskInfo.task;
+          const counterpartPOV = plot.counterpart_trust > 0
+            ? `Across the void on *${plot.counterpart_vessel}*, **${plot.counterpart_name}** swings into formation beside *${sh.name}* after **${capLabel}**'s hail hits home: *"Matching your phase envelope—sixty seconds!"*`
+            : `Across the void on *${plot.counterpart_vessel}*, disruptor coils flare hot as **${plot.counterpart_name}** warns *${sh.name}* off while **${capLabel}** orders shields held firm and commits the ship!`;
+          cutawayPOV = `${counterpartPOV}\n\n${cutawayHeader}, consoles flicker under violent shear as **${povNPC.rank} ${povNPC.name}** fights to keep emitters online at 118% load!`;
+          convergenceToPlayer = `In **${story.location}**, emergency lamps flare amber and deckplates shudder. ${supSameRoom ? `**${supLabel}** shouts over the hum:` : `**${supLabel}** yells over static from **${supNpc?.location || "their deck"}**:`} *"${role.salutation}, Command needs us to hold for one final push! **${taskInfo.task}**"*`;
+          suggestions = taskInfo.suggestions;
+        } else {
+          story.tension = 1;
+          exp.alert_condition = "green";
+          st.conflict.active = false;
+          m.current_act = 3;
+          m.acts["3"].scenes = [true, true, true, true, true];
+          story.current_order = "";
+          stateChanges.push(`🌟 **EPISODE RESOLVED:** All Act III Mission Deltas fulfilled — Condition Green!`);
+          povNPC.status = `Coordinating post-mission wrap (${povNPC.location})`;
+          cutawayPOV = `Outside *${sh.name}*, a brilliant wave of harmonic light stills the turbulence around the **${m.theme}**—leaving **${plot.stake_summary}** safe!\n\n${cutawayHeader}, **${capLabel}** stands down Yellow/Red Alert and commends every deck over shipwide comms. ${plot.counterpart_trust >= 0 ? `*${plot.counterpart_vessel}* salutes *${sh.name}* before breaking orbit.` : `Outmaneuvered, *${plot.counterpart_vessel}* slips away into warp.`}`;
+          convergenceToPlayer = `Back in **${story.location}**, the console glow softens to blue-gold. ${supSameRoom ? `**${supLabel}** nods with a tired grin:` : `**${supLabel}** calls in from **${supNpc?.location || "their department"}** with a grin:`} *"Solid shift, ${role.salutation}—**${capLabel}** logged our section for commendation! Head to **Counselor's Office / Ten Forward** to unwind, file your duty log, or stand by for our **next assignment**?"*`;
+          suggestions = taskInfo.suggestions;
         }
-      } else if (plot.stage === 0) {
-        povNPC.status = `Watching perimeter contact (${povNPC.location})`;
-        cutawayPOV = `${cutawayHeader}, the shadows along the outer edge of the **${m.theme}** begin to coalesce into a distinct warp-wake silhouette while power readings from your console ripple across the ship's internal grid.`;
-        convergenceToPlayer = `${povSameRoom ? `**${povNPC.name}** steps closer to your station:` : `Your combadge chirps in **${story.location}** with **${povNPC.rank} ${povNPC.name}** calling from **${povNPC.location}**:`} *"${role.salutation}, whatever signal you're looking at in ${story.location} just doubled in amplitude, and that perimeter shadow is moving closer. What's our move?"*`;
-        suggestions = [
-          `"Lock onto the signal right here in ${story.location} with ${npc1.name} and trace its exact source!"`,
-          povSameRoom ? `"Raise Yellow Alert, ${povNPC.name}, while I decode the carrier wave."` : `Tap combadge to ${povNPC.name} in ${povNPC.location}: "Go to Yellow Alert while we isolate this signal!"`,
-          !povSameRoom ? `Take the turbolift to ${povNPC.location} to review ${povNPC.name}'s perimeter readings firsthand.` : `Head to Astrometrics & Science Lab for deeper sensor resolution.`
-        ];
-      } else if (plot.stage === 1) {
-        const clue1 = `Source Identified: ${plot.focal_source.replace(/\*/g, "")} (${plot.stake_summary})`;
-        if (!story.clues.includes(clue1)) story.clues.push(clue1);
-        if (exp.alert_condition === "green") { exp.alert_condition = "yellow"; stateChanges.push(`⚠️ **Auto-Alert:** Approaching vessel triggered **YELLOW ALERT**.`); }
-        povNPC.status = `Handling hail from ${plot.counterpart_vessel} (${povNPC.location})`;
-
-        cutawayPOV = `${cutawayHeader}, the sensor haze parts to reveal **${plot.focal_source}**—holding **${plot.stake_summary}**! At that very instant, **${plot.counterpart_vessel}** surges out of the distortion. On **${povNPC.location}**'s comm pickup, **${plot.counterpart_name}** (${plot.counterpart_role}) transmits an urgent warning across all bands: *"Starfleet vessel ${sh.name}, cease your active scans of the ${m.theme} at once! You are unsealing something that cannot be contained!"*`;
-        convergenceToPlayer = `Routing that live audio-visual feed straight into **${story.location}**, ${povSameRoom ? `**${povNPC.name}** mutes the outgoing mic and faces you` : `**${povNPC.rank} ${povNPC.name}** speaks to you over the inter-deck link from **${povNPC.location}**`}: *"${role.salutation}, you heard ${plot.counterpart_name}—they're trying to scare us off, yet your telemetry proves **${plot.stake_summary}** are in jeopardy inside ${plot.focal_source}. How do you want to handle ${plot.counterpart_name}?"*`;
-        suggestions = [
-          `"Patch me through from ${story.location} to ${plot.counterpart_name}—tell them we know about ${plot.stake_summary} and offer joint Starfleet assistance."`,
-          `"${povNPC.name}, keep ${plot.counterpart_name} talking from ${povNPC.location} while ${npc1.name} and I run a covert stabilization scan!"`,
-          !povSameRoom ? `Take the turbolift to ${povNPC.location} to confront ${plot.counterpart_name} face-to-viewscreen.` : `Scan *${plot.counterpart_vessel}*'s hull for hidden damage or cargo.`
-        ];
-      } else if (plot.stage === 2) {
-        story.tension = Math.max(3, story.tension);
-        const clue2 = `Act II Revelation: ${plot.secret_truth}`;
-        if (!story.clues.includes(clue2)) story.clues.push(clue2);
-        povNPC.status = `Calculating ${m.theme} collapse window (${povNPC.location})`;
-
-        cutawayPOV = `Out across the shimmering boundary aboard *${plot.counterpart_vessel}*, **${plot.counterpart_name}** hesitates as *${sh.name}*'s telemetry pierces their screen—revealing the deeper truth they've been guarding: **${plot.secret_truth}**!\n\n${cutawayHeader}, **${povNPC.rank} ${povNPC.name}** cross-checks the containment decay curves and goes pale as a countdown clock begins ticking down on the master board.`;
-        convergenceToPlayer = `That countdown flashes simultaneously onto your console in **${story.location}**. ${povSameRoom ? `**${povNPC.name}** steps urgently to your side:` : `Over the priority link from **${povNPC.location}**, **${povNPC.rank} ${povNPC.name}**'s voice is tight:`} *"${role.salutation}, here is our dilemma: **${plot.dilemma_core}**. What are your instructions—and where do you need the crew positioned?"*`;
-        suggestions = [
-          `"Hail ${plot.counterpart_name} openly—share our telemetry and propose lowering forward shields together to save ${plot.stake_summary}!"`,
-          `"${npc1.name}, work with me here in ${story.location} to engineer a narrow harmonic window so we don't drop shields completely!"`,
-          `Head to Transporter Room 1 / Shuttlebay 1 to lead a personal rescue insertion toward ${plot.focal_source.replace(/\*/g, "")}!`
-        ];
-      } else if (plot.stage === 3) {
-        story.tension = Math.min(5, Math.max(4, story.tension));
-        povNPC.status = `Bracing against 118% emitter load (${povNPC.location})`;
-        const counterpartPOV = plot.counterpart_trust > 0
-          ? `Across the void on *${plot.counterpart_vessel}*, **${plot.counterpart_name}** overrides their own tactical officer and swings *${plot.counterpart_vessel}* into formation beside *${sh.name}*: *"Matching your phase envelope, ${role.salutation}—we'll hold the outer shear for sixty seconds!"*`
-          : `Across the void on *${plot.counterpart_vessel}*, **${plot.counterpart_name}** grips their command rail as disruptor coils hum hot: *"Last warning, ${sh.name}! Your beam is destabilizing the entire ${m.theme}—abort in thirty seconds or we open fire!"*`;
-
-        cutawayPOV = `${counterpartPOV}\n\n${cutawayHeader}, consoles flicker under violent gravimetric shear as **${povNPC.rank} ${povNPC.name}** fights to keep primary emitters online at 118% thermal capacity!`;
-        convergenceToPlayer = `In **${story.location}**, the deck shudders beneath your feet and emergency lighting flares amber. ${npc1SameRoom ? `Beside you, **${npc1.name}** shouts over the hum:` : `Over the comm from **${npc1.location}**, **${npc1.name}** shouts:`} *"${role.salutation}, we are seconds from the tipping point on **${plot.focal_source}**—give us one decisive push to bring this home!"*`;
-        suggestions = [
-          `"Channel reserve warp power into the array and lock the final stabilization sequence from ${story.location} NOW!"`,
-          `"Synchronize transporters and tractor emitters across ${story.location} and ${povNPC.location}—pull ${plot.stake_summary} clear on my mark!"`,
-          plot.counterpart_trust <= 0 ? `"Transmit raw life-sign proof directly to ${plot.counterpart_name}'s bridge so they hold their fire!"` : `"Execute synchronized pulse with ${plot.counterpart_name}'s vessel—ENGAGE!"`
-        ];
-      } else {
-        // STAGE 4 & 5: CLIMAX RESOLUTION & NEW PROCEDURAL EPISODE HOOK!
-        if (plot.stage >= 5 && NLP_RX.nextEpisode.test(low)) {
-          return prepareNextProceduralEpisode(st);
-        }
-
-        story.tension = 1;
-        exp.alert_condition = "green";
-        st.conflict.active = false;
-        m.current_act = 3;
-        m.acts["3"].scenes = [true, true, true, true, true];
-        stateChanges.push(`🌟 **EPISODE RESOLVED:** All Act III Mission Deltas fulfilled — Condition Green!`);
-        povNPC.status = `Coordinating post-mission wrap (${povNPC.location})`;
-
-        cutawayPOV = `Outside *${sh.name}*, a brilliant wave of harmonic light ripples harmlessly across Sector ${plot.sector} as the turbulence around the **${m.theme}** stills—leaving **${plot.stake_summary}** safe and stable!\n\n${cutawayHeader}, cheers and relieved sighs break out across **${povNPC.location}** as **${povNPC.rank} ${povNPC.name}** logs all systems returning to Condition Green. ${plot.counterpart_trust >= 0 ? `Over subspace from *${plot.counterpart_vessel}*, **${plot.counterpart_name}** offers a respectful salute: *"Starfleet earned a lasting ally in Sector ${plot.sector} today, ${role.salutation}."*` : `Outmaneuvered cleanly, *${plot.counterpart_vessel}* breaks orbit and slips away into warp.`}`;
-        convergenceToPlayer = `Back in **${story.location}**, the console glow softens to tranquil blue-gold. ${npc1SameRoom ? `**${npc1.rank} ${npc1.name}** leans back beside you with a tired, proud grin:` : `**${npc1.rank} ${npc1.name}** smiles warmly over the monitor from **${npc1.location}**:`} *"One for the Starfleet logs, ${role.salutation}. Want to meet the crew in **Counselor's Office / Ten Forward** to celebrate, record your Closing Log, or plot course for **our next episode**?"*`;
-        suggestions = [
-          `Head to Counselor's Office / Ten Forward to debrief and celebrate with the crew.`,
-          `"Plot course and warp out for our next episode!" (Generates a brand-new procedural storyline)`,
-          `"Run one last curiosity scan on ${plot.focal_source.replace(/\*/g, "")} before we depart."`
-        ];
       }
 
       story.last_speaker_key = npc1.roleKey;
@@ -2568,7 +2978,10 @@
     function buildSubspacePacket(actionNote = "") {
       const st = App.state, ch = st.character, sh = st.ship, m = st.mission, exp = st.experience;
       ensureLivingStoryState(st);
-      const role = getRoleProfile(ch);
+      const chain = resolveChainOfCommand(ch, st.crew || []);
+      const role = chain.role;
+      const capLabel = chain.captain ? `${chain.captain.rank} ${chain.captain.name}` : "the Captain";
+      const supLabel = chain.supervisor ? `${chain.supervisor.rank} ${chain.supervisor.name}` : capLabel;
       const lr = st.roll_log[0];
       const coCrew = [];
       const remCrew = [];
@@ -2581,7 +2994,7 @@
         `Player Character: ${ch.rank} ${ch.name} (${ch.species}, ${ch.assignment}) — CURRENTLY AT: ${st.story.location}`,
         role.isCommanding
           ? `Command Status: Commanding Officer of ${sh.name} (Address as ${role.salutation})`
-          : `Command Status: NOT the ship's Captain — serves as ${ch.assignment}. Address as "${role.salutation}" and maintain chain of command.`,
+          : `Command Status: ${role.tier === "senior_staff" ? "Senior Staff" : "Junior / Lower Decks / Specialist"} (${role.topDisc}${role.topFocus ? " / " + role.topFocus : ""}) — Direct Supervisor: ${supLabel} | Commanding Officer: ${capLabel}. Address as "${role.salutation}" and maintain chain of command.`,
         `Co-Located Crew (Physically WITH Player in ${st.story.location}): ${coCrew.join(", ") || "None (Solo in room)"}`,
         `Remote Crew (Other Decks — Comms/Cutaway POV only!): ${remCrew.join("; ")}`,
         `Procedural Storyline (Sector ${st.story.plot.sector}, Stage ${st.story.plot.stage}/5): ${st.story.plot.focal_source} | Counterpart: ${st.story.plot.counterpart_name} (${st.story.plot.counterpart_vessel}, Trust ${st.story.plot.counterpart_trust})`,
@@ -2590,6 +3003,7 @@
         `Episode: "${m.episode_title}" (${m.mission_type}) — Act ${m.current_act} | Stardate ${m.stardate}`,
         `Resources: Momentum=${st.resources.momentum ? 1 : 0}, Threat=${st.resources.threat ? 1 : 0}, Alert=${exp.alert_condition.toUpperCase()}`
       ];
+      if (!role.isCommanding && st.story.current_order) parts.push(`Assigned Task: ${st.story.current_order}`);
       if (st.story.clues.length) parts.push(`Discovered Clues: ${st.story.clues.join(" | ")}`);
       if (lr) parts.push(`Last 2d20 Roll: ${lr.description} (${lr.formula}, TN ${lr.tn}) -> [${lr.raw_dice.join(",")}] = ${lr.succeeded ? "SUCCESS" : "FAILURE"} (${lr.total_successes}/${lr.difficulty})`);
       if (actionNote) parts.push(`Player Action / Hail: ${actionNote}`);
@@ -2698,15 +3112,25 @@
     function buildOpenRouterMessages({ playerText = "", isRollInterpret = false, isContinueBeat = false, isNewEpisode = false, precomputed = null }) {
       const st = App.state, ch = st.character, sh = st.ship, m = st.mission, exp = st.experience;
       ensureLivingStoryState(st);
-      const role = getRoleProfile(ch);
+      const chain = resolveChainOfCommand(ch, st.crew || []);
+      const role = chain.role;
+      const capLabel = chain.captain ? `${chain.captain.rank} ${chain.captain.name}` : "the Captain";
+      const supLabel = chain.supervisor ? `${chain.supervisor.rank} ${chain.supervisor.name}` : capLabel;
       const story = st.story;
       const plot = story.plot;
       const myLoc = story.location;
       const myLocInfo = getLocationInfo(myLoc);
 
+      const authorityLine = role.tier === "command"
+        ? `AUTHORITY: Commanding Officer — PC leads the ship; senior staff report telemetry, advise, and await PC's ship-wide orders.`
+        : role.tier === "senior_staff"
+          ? `AUTHORITY: Senior Officer/Dept Head (${role.topDisc}; reports to ${capLabel}). ${capLabel} makes final ship-wide tactical, alert, and diplomatic decisions and assigns department tasks to PC. Never ask PC to command the whole ship; PC runs their department, executes assigned jobs, and advises upward. Keep all 3 suggestions strictly within PC's department/rank.`
+          : `AUTHORITY: Junior/Lower Decks/Specialist (${role.topDisc}${role.topFocus ? "/" + role.topFocus : ""}; direct supervisor: ${supLabel}; CO: ${capLabel}). ${capLabel} makes all ship-wide tactical, alert, and diplomatic decisions from the Bridge; ${supLabel} assigns PC concrete hands-on tasks matching PC's role, discipline, and focuses. NEVER ask PC what the whole ship should do; if PC tries to give bridge-wide orders, superiors push back realistically unless backed by hard data. Keep all 3 suggestions strictly within PC's rank/scope (execute assigned job, investigate locally, report/suggest up chain).`;
+
       // 1. STATIC, BYTE-IDENTICAL SYSTEM PROMPT ACROSS AN EPISODE (enables provider prefix caching!)
       const systemPrompt = [
-        `You are the live Star Trek Adventures: Captain's Log solo RPG GM. Write 2–3 vivid, authentic Star Trek paragraphs: crew act with agency, occasional brief off-deck cutaways, respect the player's rank/role if non-commanding, and NEVER speak, decide, or act for the player character.`,
+        `You are the live Star Trek Adventures: Captain's Log solo RPG GM. Write 2–3 vivid, authentic Star Trek paragraphs: crew act with agency, occasional brief off-deck cutaways, strictly enforce AUTHORITY below, and NEVER speak, decide, or act for the player character.`,
+        authorityLine,
         `ERA/TONE: ${exp.era_id}/${exp.polity_id} | ${exp.tone_primary} | Directives: ${(exp.custom_directives || []).join("; ") || "Prime Directive & Exploration"}${exp.custom_notes ? ` | Notes: ${exp.custom_notes}` : ""}`,
         `PC: ${ch.rank} ${ch.name} (${ch.pronouns || "they/them"}, ${ch.species}, ${ch.assignment}; ${role.isCommanding ? "CO" : `address as "${role.salutation}"`})`,
         `PC STATS: ${ATTRIBUTES.map(a => `${a.slice(0, 3)} ${ch.attributes[a]}`).join("/")} | ${DISCIPLINES.map(d => `${d.slice(0, 3)} ${ch.disciplines[d]}`).join("/")} | Focuses: ${(ch.focuses || []).join(", ") || "None"}`,
@@ -2716,7 +3140,7 @@
         `PLOT: Sector ${plot.sector} | Focal: ${plot.focal_source} | Signal: ${plot.signal_detail} | Stakes: ${plot.stake_summary} | Counterpart: ${plot.counterpart_name} (${plot.counterpart_vessel}) | Secret (reveal organically, don't dump early): ${plot.secret_truth} | Dilemma: ${plot.dilemma_core}`,
         `CREW PROFILES: ${(st.crew || []).map(c => `${c.rank} ${c.name} (${c.role || c.roleLabel || c.roleKey}; ${c.trait || c.personality || "steady"})`).join(" | ")}`,
         `VALID LOCATIONS: ${SHIP_LOCATIONS.map(l => l.id).join(" | ")}`,
-        `FOOTER: End EVERY reply with [STATE_UPDATE]{JSON}[/STATE_UPDATE]. Always include "suggestions":[3 specific next actions]. Omit unchanged or null keys. Optional changed keys only: player_location, crew_moves:[{name,location,status}], alert_condition("green"|"yellow"|"red"), momentum(bool), threat(bool), tension(1-5), add_clue, add_advantage, add_complication, advance_scene(bool), set_act(1-3), start_combat:{kind,enemy_name,enemy_scale}, end_combat(bool), ship_hit(int), player_hit(int), counterpart_trust_delta(int), log_entry.`
+        `FOOTER: End EVERY reply with [STATE_UPDATE]{JSON}[/STATE_UPDATE]. Always include "suggestions":[3 specific next actions]. Omit unchanged or null keys. Optional changed keys only: player_location, crew_moves:[{name,location,status}], alert_condition("green"|"yellow"|"red"), momentum(bool), threat(bool), tension(1-5), assign_task, add_clue, add_advantage, add_complication, advance_scene(bool), set_act(1-3), start_combat:{kind,enemy_name,enemy_scale}, end_combat(bool), ship_hit(int), player_hit(int), counterpart_trust_delta(int), log_entry.`
       ].join("\n");
 
       // 2. TIERED CONVERSATION MEMORY + DUPLICATE TRAILING TURN DEDUP
@@ -2799,6 +3223,7 @@
         `[LIVE STATE] ${statusBits.join(" | ")}`,
         `LOC: ${myLoc} (${myLocInfo.deck}) | WITH YOU: ${hereCrew || "None"} | OTHER DECKS: ${awayCrew || "None"}`
       ];
+      if (!role.isCommanding && story.current_order) liveLines.push(`ASSIGNED TASK: ${story.current_order}`);
       if (uniqueAdv.length) liveLines.push(`ADV: ${uniqueAdv.join("; ")}`);
       if (uniqueComp.length) liveLines.push(`COMP: ${uniqueComp.join("; ")}`);
       if (uniqueClues.length) liveLines.push(`CLUES: ${uniqueClues.join(" | ")}`);
@@ -2806,14 +3231,20 @@
 
       let turnBody = "";
       if (isNewEpisode) {
-        turnBody = `Launch a brand-new episode cold open for "${m.episode_title}" in Sector ${plot.sector}. Establish ${myLoc}, crew reactions, the initial anomaly, and a brief off-deck cutaway POV. End with an urgent hook and [STATE_UPDATE].`;
+        if (role.tier === "command") {
+          turnBody = `Launch a brand-new episode cold open for "${m.episode_title}" in Sector ${plot.sector}. Establish ${myLoc} (Bridge), senior crew reactions to the initial anomaly, and a brief cutaway POV. End with staff awaiting the Captain's ship-wide orders + [STATE_UPDATE].`;
+        } else if (role.tier === "senior_staff") {
+          turnBody = `Launch a brand-new episode cold open for "${m.episode_title}" in Sector ${plot.sector}. Establish ${myLoc} and the anomaly, show ${capLabel} making the ship-wide call on the Bridge, then have ${capLabel} assign ${ch.rank} ${ch.name} a concrete ${role.topDisc} department task (record it in assign_task). Do NOT ask PC what the whole ship should do. End with 3 in-scope department suggestions in [STATE_UPDATE].`;
+        } else {
+          turnBody = `Launch a brand-new episode cold open for "${m.episode_title}" in Sector ${plot.sector}. Establish ${myLoc} with a shift partner spotting the local anomaly, have ${capLabel}'s ship-wide call come over Bridge/intercom comms, then have Department Head ${supLabel} assign ${ch.rank} ${ch.name} a concrete hands-on ${role.topDisc}${role.topFocus ? ` (${role.topFocus})` : ""} job (record it in assign_task). Do NOT ask PC what the whole ship should do; keep all 3 suggestions strictly junior/specialist scope in [STATE_UPDATE].`;
+        }
       } else if (isRollInterpret) {
         const lr = precomputed?.rollRec || st.roll_log?.[0];
         turnBody = lr
-          ? `Narrate the consequence of 2d20 Task Roll "${lr.description}" (${lr.formula}${lr.focus ? " + " + lr.focus : ""}, TN ${lr.tn}) -> [${lr.raw_dice.join(", ")}] = ${lr.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${lr.total_successes}/${lr.difficulty})${lr.momentum_gained ? ", +1 Momentum" : ""}${lr.threat_rolled ? ", Threat (20)" : ""}. Advance the scene and include [STATE_UPDATE].`
-          : `Interpret the latest development dynamically and include [STATE_UPDATE].`;
+          ? `Narrate the consequence of 2d20 Task Roll "${lr.description}" (${lr.formula}${lr.focus ? " + " + lr.focus : ""}, TN ${lr.tn}) -> [${lr.raw_dice.join(", ")}] = ${lr.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${lr.total_successes}/${lr.difficulty})${lr.momentum_gained ? ", +1 Momentum" : ""}${lr.threat_rolled ? ", Threat (20)" : ""}. Advance the scene, respect AUTHORITY, and include [STATE_UPDATE].`
+          : `Interpret the latest development dynamically, respect AUTHORITY, and include [STATE_UPDATE].`;
       } else if (isContinueBeat) {
-        turnBody = `Continue the scene forward while the player observes from ${myLoc}. Have crewmates and ${plot.counterpart_vessel} act autonomously, complicate the situation, and end with an immediate moment for the player + [STATE_UPDATE].`;
+        turnBody = `Continue the scene forward while the player observes from ${myLoc}. Have crewmates and ${plot.counterpart_vessel} act autonomously (respect AUTHORITY), complicate the situation, and end with an immediate moment for the player + [STATE_UPDATE].`;
       } else {
         const notes = [];
         if (precomputed?.moveRes?.notes?.length) notes.push(`Movement already applied: ${precomputed.moveRes.notes.join(" | ")}`);
@@ -2821,7 +3252,7 @@
           const r = precomputed.rollRec;
           notes.push(`Deterministic 2d20 roll ALREADY executed (honor EXACT result): ${r.formula}${r.focus ? " + " + r.focus : ""}, TN ${r.tn} -> [${r.raw_dice.join(", ")}] = ${r.succeeded ? "SUCCESS" : "FAILURE/COMPLICATION"} (${r.total_successes}/${r.difficulty})${r.momentum_gained ? ", +1 Momentum" : ""}${r.threat_rolled ? ", Threat (20)" : ""}`);
         }
-        turnBody = `PLAYER (${ch.rank} ${ch.name} in ${myLoc}): "${playerText}"${notes.length ? "\n" + notes.join("\n") : ""}\nReact vividly, keep crew locations accurate, move NPCs/plot forward, and end with [STATE_UPDATE].`;
+        turnBody = `PLAYER (${ch.rank} ${ch.name} in ${myLoc}): "${playerText}"${notes.length ? "\n" + notes.join("\n") : ""}\nReact vividly, keep crew locations accurate, respect AUTHORITY, move NPCs/plot forward, and end with [STATE_UPDATE].`;
       }
 
       // Guarantee final turn never follows a user message
@@ -3021,6 +3452,13 @@
       if (plDelta > 0) {
         ch.hits = Math.min(ch.max_hits, ch.hits + plDelta);
         stateChanges.push(`🩹 **Personal Injury:** +${plDelta} Hit (${ch.hits}/${ch.max_hits})`);
+      }
+      if (typeof mut.assign_task === "string" && mut.assign_task.trim()) {
+        const taskTxt = mut.assign_task.trim().slice(0, 180);
+        if (taskTxt !== story.current_order) {
+          story.current_order = taskTxt;
+          stateChanges.push(`📋 **Assigned Task:** ${story.current_order}`);
+        }
       }
       if (typeof mut.log_entry === "string" && mut.log_entry.trim()) {
         const role = getRoleProfile(ch);
@@ -3456,6 +3894,7 @@
 
         if (err && err.name === "AbortError") {
           if (removedForRegen) st.comms.push(removedForRegen);
+          else if (isNewEpisode && existingFallbackOpen && !st.comms.length) st.comms.push(cloneData(existingFallbackOpen));
           saveState();
           renderAll();
           showToast("TRANSMISSION CANCELLED");
@@ -4336,9 +4775,10 @@
         },
         active_advantages: [], active_complications: []
       };
-      const initStory = { location: role.station, tension: 2, beat: 1, auto_roll: true, clues: [], history: [] };
+      const initStory = { location: role.station, tension: 2, beat: 1, auto_roll: true, clues: [], history: [], current_order: "" };
       const openingScene = buildColdOpenScene(ch, sh, mis, crew, initStory, []);
       const usedKeys = initStory.plot?.seed_key ? [initStory.plot.seed_key] : [];
+      const useLiveOpen = isOpenRouterActive();
       App.state = {
         phase: "play", campaign_id: uid(), character: ch, ship: sh, crew,
         story: initStory, used_story_keys: usedKeys,
@@ -4347,11 +4787,19 @@
         conflict: { active: false, kind: "personal", enemy_name: "Hostile Force", enemy_scale: 3, enemy_hits: 0, enemy_max_hits: 3, status: "ongoing" },
         roll_log: [], matrix_log: [],
         captains_logs: [{ id: uid(), act: 1, stardate: mis.stardate, title: `Act I ${role.logPrefix} — ${mis.episode_title}`, entry: App.wizOpeningLog, timestamp: nowIso() }],
-        comms: [openingScene]
+        comms: useLiveOpen ? [] : [openingScene]
       };
       App.activeTab = "bridge";
       App.lastCommsKey = "";
+      App.renderedCommsIds = [];
+      App.renderedCommsContext = "";
       saveState(true);
+      if (useLiveOpen) {
+        renderAll();
+        showToast(`COMMISSIONED: ${ch.rank.toUpperCase()} ${ch.name.toUpperCase()} — HAILING LIVE AI GM`);
+        dispatchGameMasterTurn({ isNewEpisode: true, existingFallbackOpen: openingScene });
+        return;
+      }
       const backedUp = autoSnapshotToClipboard();
       showToast(
         backedUp
@@ -4944,14 +5392,21 @@
       document.getElementById("bridge-act-code").textContent = `ACT ${m.current_act} // ${m.incident.toUpperCase()} + ${m.theme.toUpperCase()}`;
       const mb = document.getElementById("bridge-mission-body");
       ensureLivingStoryState(st);
+      const chain = resolveChainOfCommand(st.character, st.crew || []);
+      const role = chain.role;
+      const supLabel = chain.supervisor ? `${chain.supervisor.rank} ${chain.supervisor.name}` : "COMMAND";
       const myLoc = st.story.location;
       const myLocInfo = getLocationInfo(myLoc);
       const coLocatedCount = (st.crew || []).filter(n => n.location === myLoc).length;
+      const assignedTaskHTML = (!role.isCommanding && st.story.current_order)
+        ? `<div style="padding:7px 10px; background:rgba(255,156,0,0.09); border-left:4px solid var(--lcars-primary); border-radius:6px; font-size:12.5px; color:var(--text-main);"><strong style="font-family:var(--font-lcars); letter-spacing:0.05em; color:var(--lcars-secondary);">ASSIGNED TASK (${esc(supLabel.toUpperCase())}):</strong> ${esc(st.story.current_order)}</div>`
+        : "";
       mb.innerHTML = `
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
           <div style="font-size:13px; color:var(--text-muted); flex:1; min-width:220px;"><strong style="color:var(--lcars-secondary);">Objective:</strong> ${esc(m.mission_prompt)}</div>
           <button type="button" class="lcars-btn gold sm" data-mb-act="new-episode" title="Generate a brand-new procedural Star Trek episode and storyline for this character">+ NEW EPISODE</button>
         </div>
+        ${assignedTaskHTML}
         <div class="acts-strip">
           ${[1,2,3].map(a => {
             const ao = m.acts[String(a)];
@@ -4992,6 +5447,7 @@
 
     function renderBridgeCommsControls() {
       const st = App.state, c = st.character;
+      const role = getRoleProfile(c);
       const brAiBtn = document.getElementById("btn-bridge-ai-cfg");
       if (brAiBtn) {
         if (App.aiBusy) {
@@ -5023,8 +5479,14 @@
       if (contBtn) contBtn.disabled = App.aiBusy;
       if (interpBtn) interpBtn.disabled = App.aiBusy;
 
+      const commsLbl = document.getElementById("comms-input-label");
+      if (commsLbl) {
+        commsLbl.textContent = role.isCommanding
+          ? "COMMAND CONSOLE — ORDERS, DIALOGUE & ACTIONS"
+          : `DUTY CONSOLE — ACTIONS, DIALOGUE & REPORTS (${role.station.toUpperCase()})`;
+      }
       const commsInp = document.getElementById("comms-input");
-      if (commsInp) commsInp.placeholder = getRoleProfile(c).placeholder;
+      if (commsInp) commsInp.placeholder = role.placeholder;
     }
 
     function renderCommArticleHTML(msg, isLast) {
